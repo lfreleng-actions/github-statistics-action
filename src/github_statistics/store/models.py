@@ -143,3 +143,18 @@ class RunDayCount:
     conclusion: str | None
     runs: int
     jobs: int
+
+
+@dataclass(frozen=True)
+class RunLogEntry:
+    """What one ``collect`` found lagging, kept to count consecutive runs (§9.2).
+
+    ``unreadable`` and ``unfinished`` hold ``owner/name`` keys, and
+    ``unreadable`` the bare owner when its scope read failed;
+    ``partial_days`` holds the recent days that were not complete.
+    """
+
+    run_at: datetime
+    unreadable: tuple[str, ...] = ()
+    unfinished: tuple[str, ...] = ()
+    partial_days: tuple[date, ...] = ()

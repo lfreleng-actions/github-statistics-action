@@ -9,6 +9,8 @@ from datetime import date, timedelta
 
 from github_statistics.store import Store
 
+from .runs import RUNS_METRIC, runs_horizon
+
 DAY = timedelta(days=1)
 # The values of the series coverage grades (`render.model.Coverage`).
 COMPLETE, PARTIAL, NONE = "complete", "partial", "none"
@@ -49,3 +51,42 @@ def window_coverage(
         for index in range(len(days))
     )
     return coverage, gaps
+
+
+def lagging_days(
+    store: Store, owner: str, metrics: list[str], start: date, end: date, count: int
+) -> tuple[date, ...]:
+    """The days among the newest ``count`` from ``start`` to ``end`` not complete.
+
+    Only days with a repository in scope count: a day with none is no
+    sign of a failing read. A day before the owner's runs horizon, which
+    can never be complete, counts for a run metric only when some
+    repository's own runs coverage misses it.
+    """
+    from github_statistics.series.coverage import (
+        WORKFLOW_OUTCOMES,
+        WORKFLOWS,
+        daily_coverage,
+    )
+
+    first = max(start, end - DAY * (count - 1))
+    days = [first + DAY * offset for offset in range((end - first).days + 1)]
+    scope = [store.in_scope(day) for day in days]
+    grades = daily_coverage(store, owner, metrics, days, scope)
+    horizon = runs_horizon(store, owner)
+    runs = {repo: store.coverage(repo, RUNS_METRIC) for repo in set().union(*scope)}
+
+    def short(metric: str, index: int) -> bool:
+        day = days[index]
+        if metric in (WORKFLOWS, WORKFLOW_OUTCOMES) and horizon and day < horizon:
+            return not all(
+                any(r.from_day <= day <= r.to_day for r in runs[repo])
+                for repo in scope[index]
+            )
+        return grades[metric][index] != COMPLETE
+
+    return tuple(
+        day
+        for index, day in enumerate(days)
+        if scope[index] and any(short(metric, index) for metric in metrics)
+    )

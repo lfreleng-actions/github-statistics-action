@@ -228,6 +228,8 @@ def test_writes_each_output_once_and_a_summary(
         ("requests_used", "14"),
         ("coverage_complete", "false"),
         ("gap_days", "2"),
+        ("degraded", "false"),
+        ("degraded_reason", ""),
         ("unclassified_bots", "helper[bot],zeta-bot"),
     ]
     text = summary.read_text(encoding="utf-8")

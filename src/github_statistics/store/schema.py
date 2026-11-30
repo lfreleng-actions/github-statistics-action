@@ -13,7 +13,18 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+# One row per `collect`, newest last, holding JSON arrays (design §9.2).
+_RUN_LOG = """
+    CREATE TABLE IF NOT EXISTS run_log (
+        id INTEGER PRIMARY KEY,
+        run_at TEXT NOT NULL,
+        unreadable TEXT NOT NULL,
+        unfinished TEXT NOT NULL,
+        partial_days TEXT NOT NULL
+    )
+    """
 
 _SCHEMA = (
     """
@@ -107,6 +118,7 @@ _SCHEMA = (
         PRIMARY KEY (repo, from_day)
     )
     """,
+    _RUN_LOG,
 )
 
 # One second before a repository's earliest stored update, as the
@@ -123,7 +135,8 @@ _EARLIEST = (
 # before its first page leaves out, and each one starts unfinished with
 # no watermark and an `oldest` no later than its earliest stored update.
 # The next scan rereads every stored item before a drained listing
-# clears the mark. Version 2 gains the item listing's resume cursor.
+# clears the mark. Version 2 gains the item listing's resume cursor,
+# and version 3 the run log, empty.
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
         "ALTER TABLE sync_state ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0",
@@ -135,6 +148,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         " WHERE metric = 'items'",
     ),
     2: ("ALTER TABLE sync_state ADD COLUMN cursor TEXT",),
+    3: (_RUN_LOG,),
 }
 
 TABLES = ("items", "reviews", "runs", "members", "sync_state", "coverage", "scope")

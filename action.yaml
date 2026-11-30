@@ -110,6 +110,12 @@ outputs:
   gap_days:
     description: "Days the charts show as gaps, summed over targets (run)"
     value: ${{ steps.statistics.outputs.gap_days }}
+  degraded:
+    description: "'true' when coverage stays degraded over many runs (run)"
+    value: ${{ steps.statistics.outputs.degraded }}
+  degraded_reason:
+    description: "One line naming each degradation trigger (run)"
+    value: ${{ steps.statistics.outputs.degraded_reason }}
   requests_used:
     description: "REST requests the run spent (run)"
     value: ${{ steps.statistics.outputs.requests_used }}

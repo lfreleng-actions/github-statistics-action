@@ -13,6 +13,7 @@ from .models import (
     Review,
     Run,
     RunDayCount,
+    RunLogEntry,
     SyncState,
 )
 from .paths import STORE_FILE, path_component, store_path
@@ -31,6 +32,7 @@ __all__ = [
     "Review",
     "Run",
     "RunDayCount",
+    "RunLogEntry",
     "Store",
     "StoreInfo",
     "SyncState",

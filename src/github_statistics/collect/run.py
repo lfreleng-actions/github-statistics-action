@@ -37,10 +37,11 @@ from github_statistics.scope import (
     apply_scope,
     resolve_scope,
 )
-from github_statistics.store import Store
+from github_statistics.store import RunLogEntry, Store
 
-from .common import scope_keys, scope_only
-from .coverage import MetricCoverage, window_coverage
+from .common import known_keys, scope_keys, scope_only
+from .coverage import MetricCoverage, lagging_days, window_coverage
+from .degraded import Degradation, carried, record, scope_failed
 from .enrich_items import PER_REPOSITORY, enrich_items
 from .items import ITEMS_METRIC, sync_all_items
 from .jobs import ALL_RUNS, enrich_jobs
@@ -84,6 +85,7 @@ class CollectResult:
     exhausted: str | None = None
     stalled: tuple[str, ...] = ()
     mid_sync: tuple[str, ...] = ()
+    degradation: Degradation = field(default_factory=Degradation)
 
     @property
     def coverage_complete(self) -> bool:
@@ -226,29 +228,30 @@ async def _enrich(
     """Steps 4 and 7: enrich the items of ``items``, then count the jobs of ``runs``.
 
     Step 7 passes no ``items``: every item listing ends before step 4.
-    Either list may be empty, and skips its half. Reports the
-    repositories they failed: an id that failed alone, unlike one the
-    budget left, makes the repository holding it unreadable.
+    Either list may be empty, and skips its half. Each half reports
+    what it left of its repositories, replacing what an earlier pass of
+    that half reported: an id that failed alone, or an outage that ended
+    the half, unlike a budget stop, makes the repository holding an id
+    still unread unreadable, and one with an id the half did not read is
+    unsettled (`Steps.enriched`).
     """
     if items:
         enriched = await steps.run(ENRICHMENT, enrich_items(transport, store, items))
-        if enriched is not None and enriched.failed:
-            ids = set(enriched.failed)
-            steps.failed(
-                "item enrichment",
-                (
-                    item.repo
-                    for key in items
-                    for item in store.items_needing_enrichment(key, PER_REPOSITORY)
-                    if item.node_id in ids
-                ),
-            )
+        needing = [
+            (item.repo, item.node_id)
+            for key in items
+            for item in store.items_needing_enrichment(key, PER_REPOSITORY)
+        ]
+        steps.enriched("item enrichment", enriched, needing, items, steps.outage)
     if runs:
         counted = await steps.run(ENRICHMENT, enrich_jobs(transport, store, runs))
-        if counted is not None and counted.failed:
-            ids = set(counted.failed)
-            needing = store.runs_needing_jobs(ALL_RUNS)
-            steps.failed("job counts", (r.repo for r in needing if r.node_id in ids))
+        wanted = set(runs)
+        needing = [
+            (run.repo, run.node_id)
+            for run in store.runs_needing_jobs(ALL_RUNS)
+            if run.repo in wanted and run.conclusion
+        ]
+        steps.enriched("job counts", counted, needing, runs, steps.outage)
 
 
 async def _sweep(
@@ -301,13 +304,20 @@ async def collect(
     watermark or, with none yet, as its first sync; read the recent
     runs; enrich items, then count jobs; backfill runs; the re-run
     sweep, where due; count the jobs of the runs the backfill stored and
-    the sweep cleared, whatever REST budget they left. A disabled
-    metric's collectors do not run. An empty scope
-    makes no call after its resolution, and a scope the budget stops
+    the sweep cleared, whatever REST budget they left; then log what is
+    lagging and assess the run log (§9.2). A repository the previous run
+    logged unreadable stays logged unless every enabled read of it,
+    enrichment and job counts included, ended cleanly or it left the
+    scope. A scope read that fails logs the owner
+    unreadable and keeps the previous run's unreadable repositories; a
+    scope the budget stops logs nothing. A disabled metric's
+    collectors do not run. An empty scope makes no call after its
+    resolution, and a scope the budget stops
     applies nothing. A repository whose read outlasts its retries is
     unreadable, and the outage ends its step; the repositories that
     finished that step go on to the later ones. A repository with an
-    item or a run whose enrichment read fails alone is unreadable too.
+    item or a run whose enrichment read fails alone, or that still needs
+    enriching when an outage ends its enrichment, is unreadable too.
     ``refresh`` clears the
     scope's sync state and coverage first, so the window is read again.
     One repository failing never fails the run, and a spent budget ends
@@ -320,8 +330,9 @@ async def collect(
     enabled = [f.name for f in dataclasses.fields(metrics) if getattr(metrics, f.name)]
     steps = Steps(transport)
     dropped: dict[str, str] = {}
+    keys: list[str] = []
 
-    known = store.stored_repositories()
+    known = known_keys(store)
     scope = await steps.run(SCOPE, resolve_scope(transport, target, known=known))
     owner = target.owner if scope is None else scope.owner
     if scope is not None:
@@ -374,6 +385,18 @@ async def collect(
     if metrics.pull_requests or metrics.issues:
         mid_sync = tuple(store.unfinished(ITEMS_METRIC, start, end))
         steps.mid_sync(mid_sync)
+    thresholds = config.notify.degraded
+    lagging = lagging_days(store, owner, enabled, start, end, thresholds.recent_days)
+    logged: RunLogEntry | None = None
+    if scope is not None:
+        reads = {"items"} if metrics.pull_requests or metrics.issues else set()
+        if metrics.workflows or metrics.workflow_outcomes:
+            reads.add("runs")
+        read = steps.settled(keys, reads)
+        unreadable = carried(store, steps.lost(), keys, read)
+        logged = RunLogEntry(now, unreadable, mid_sync, lagging)
+    elif steps.exhausted is None:
+        logged = RunLogEntry(now, scope_failed(store, owner), mid_sync, lagging)
     stats = transport.stats
     return CollectResult(
         owner=owner,
@@ -382,9 +405,10 @@ async def collect(
         not_modified=stats.not_modified,
         coverage=coverage,
         gap_days=gaps,
-        unreadable=dict(sorted(steps.unreadable.items())),
+        unreadable=steps.lost(),
         dropped=dropped,
         exhausted=steps.exhausted,
         stalled=tuple(sorted(steps.stalled)),
         mid_sync=mid_sync,
+        degradation=record(store, logged, thresholds),
     )

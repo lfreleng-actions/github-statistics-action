@@ -117,6 +117,27 @@ class Cache:
     directory: str | None = None
 
 
+@dataclass(frozen=True)
+class Degraded:
+    """How many consecutive runs make each kind of degradation a notice (§9.2).
+
+    ``recent_days`` is how many of the window's newest days a lagging
+    day must fall among; older days are still backfilling.
+    """
+
+    unreadable_runs: int = 2
+    unfinished_runs: int = 3
+    partial_runs: int = 3
+    recent_days: int = 7
+
+
+@dataclass(frozen=True)
+class Notify:
+    """When a run reports its coverage as degraded."""
+
+    degraded: Degraded = field(default_factory=Degraded)
+
+
 DEFAULT_CLASSES = ("all", "member", "external", "org_bot", "external_bot")
 
 
@@ -135,6 +156,7 @@ class Config:
     budget: Budget = field(default_factory=Budget)
     output: Output = field(default_factory=Output)
     cache: Cache = field(default_factory=Cache)
+    notify: Notify = field(default_factory=Notify)
 
 
 @dataclass(frozen=True)

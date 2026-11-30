@@ -40,6 +40,17 @@ def scope_keys(store: Store, scope: ResolvedScope, now: datetime) -> list[str]:
     ]
 
 
+def known_keys(store: Store) -> list[str]:
+    """Each repository key the store holds or its run log names, once.
+
+    The run log can name a repository no other table holds, such as an
+    unresolved include, so the scope reads it again and purges it when
+    it turned private. The stored spelling wins over a logged one.
+    """
+    logged = [*store.logged_repositories(), *store.stored_repositories()]
+    return list({key.lower(): key for key in logged}.values())
+
+
 def scope_only(scope: ResolvedScope, keys: Iterable[str]) -> ResolvedScope:
     """``scope`` with only the repositories whose key is among ``keys``."""
     wanted = {key.lower() for key in keys}

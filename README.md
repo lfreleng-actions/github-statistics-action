@@ -108,6 +108,8 @@ neither applies to `scope`.
 | `requests_used`     | `run`   | REST requests the run spent                                    |
 | `coverage_complete` | `run`   | `true` when every day of every metric is complete              |
 | `gap_days`          | `run`   | Days the charts show as gaps, summed over targets              |
+| `degraded`          | `run`   | `true` when coverage stays degraded over consecutive runs      |
+| `degraded_reason`   | `run`   | One line naming each degradation trigger, at most 500 chars    |
 | `unclassified_bots` | `run`   | Comma-separated bots that no identity list names               |
 | `repositories`      | `scope` | Comma-separated public repositories in scope                   |
 | `repository_count`  | `scope` | Number of public repositories in scope                         |
@@ -206,7 +208,15 @@ complete example (design Appendix A):
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
-  "cache": { "directory": null }
+  "cache": { "directory": null },
+  "notify": {
+    "degraded": {
+      "unreadable_runs": 2,
+      "unfinished_runs": 3,
+      "partial_runs": 3,
+      "recent_days": 7
+    }
+  }
 }
 ```
 

@@ -414,7 +414,8 @@ anything. Its exit codes are those of `collect`: 0 on success, a spent
 budget included; 1 for an invalid configuration or a failed stage; 2
 with `--strict`, once it has written the site, when a repository was
 unreadable; 3 for a rejected token. Under GitHub Actions it writes the
-`site_dir`, `requests_used`, `coverage_complete`, `gap_days` and
+`site_dir`, `requests_used`, `coverage_complete`, `gap_days`,
+`degraded`, `degraded_reason` (§9.2) and
 `unclassified_bots` (comma-separated) step outputs once, each in the
 multiline form under a fresh delimiter, refusing any name or value
 that could start another output, and appends its tables
@@ -479,12 +480,13 @@ run deletes its rows from the store, and so from every later chart,
 table and export. A public listing no longer returns such a
 repository, so the resolver reads each stored repository the listing
 lacks on its own, including one whose sole trace is the rows a
-prune kept; one that answers `404` counts as private, since a
+prune kept or a name in `run_log` (§9.2), such as an `include` whose
+read failed; one that answers `404` counts as private, since a
 token without access to a private repository gets a `404` for it. A
 read that GitHub redirects to a repository of another name or owner (a
 rename or a transfer) counts as `not found` too. Store keys compare
 without case, so a purge deletes every spelling of the name in any
-of the store's per-repository tables. A repository whose read fails
+of the store's per-repository tables and in `run_log`. A repository whose read fails
 for any other reason keeps its stored state until a later run can tell.
 
 Each repository the resolver drops carries its reason: `not public`,
@@ -559,7 +561,8 @@ with items gets an `items` sync state, which a refresh stopped before
 its first page leaves out, and each one starts unfinished, with no
 watermark and an `oldest` no later than one second before its earliest
 stored `updated_at`, so its next scan rereads every stored item that
-may have changed since; version 2 to 3 adds `sync_state.cursor`, empty)
+may have changed since; version 2 to 3 adds `sync_state.cursor`, empty;
+version 3 to 4 adds `run_log`, empty)
 run in order in
 one transaction, which then stamps the new version, so every row stays
 and no cold start follows. A version the code does not know, newer than
@@ -598,6 +601,11 @@ sync_state(repo, metric, watermark, etag, oldest, last_sync_at,
 coverage(repo, metric, from_day, to_day)      -- closed ranges, merged
 -- Which repositories were in scope on which days.
 scope(repo, from_day, to_day)                 -- to_day NULL while in scope
+-- What each collect found lagging, the newest 14 runs (§9.2).
+run_log(id, run_at,
+        unreadable, unfinished,               -- JSON arrays of repo keys
+                                              -- (or an owner, §9.2)
+        partial_days)                         -- JSON array of days
 ```
 
 The name `scope` keeps it apart from organisation membership. A
@@ -611,9 +619,11 @@ coverage in the same transaction, splitting the range. Lookups by a
 list of repositories bind at most 500 parameters per statement.
 
 `purge_repository` deletes every row of one repository from every
-table in one transaction: the privacy purge for a repository that
-turns private (§5), and the purge of a repository that left the scope
-with its history incomplete (§5). `prune` drops history that ended
+table, and every spelling of its key from `run_log`, in one
+transaction: the privacy
+purge for a repository that turns private (§5), and the purge of a
+repository that left the scope with its history incomplete (§5).
+`prune` drops history that ended
 before a given day. It keeps an item updated on or after that day, whose reviews
 enrichment may still re-read (§6.3), and each repository's latest
 scope interval, so a repository that returns after a prune still
@@ -623,7 +633,8 @@ empty, for the same reason. It raises each sync's `oldest` to the
 day, since the store no longer holds what that sync read before it
 (§6.2).
 `github-statistics cache info` reports each store's path, size,
-schema version and row counts without changing the file;
+schema version and row counts, `run_log` aside, without changing the
+file;
 `cache clear [--owner OWNER]` deletes the stores, or one owner's, and
 nothing else under the cache directory; an owner that sanitises to
 nothing, an empty one included, is an error and deletes nothing. Both
@@ -1067,9 +1078,10 @@ it. Each run prints, and appends to the job summary, its requests,
 GraphQL points and `304`s, each charted metric's days by coverage
 grade, the repositories in scope whose last item sync stopped short
 (§6.2) and their number, also logged once at the end of the run, the
-unreadable, dropped and stalled repositories, and
-writes the `requests_used`, `coverage_complete` and `gap_days`
-outputs (§9.1).
+unreadable, dropped and stalled repositories, and a Degraded table
+naming each trigger that fired (§9.2), and
+writes the `requests_used`, `coverage_complete`, `gap_days`,
+`degraded` and `degraded_reason` outputs (§9.1).
 
 The budget is a courtesy limit, not exact accounting: GitHub enforces
 the real rate limit and the transport backs off on it, while the budget
@@ -1763,7 +1775,8 @@ pinned older release never receives a flag it does not know:
 <!-- markdownlint-enable MD013 -->
 
 Outputs: `site_dir`, `coverage_complete` (true when every day of every
-metric is complete), `gap_days`, `requests_used`, `unclassified_bots`;
+metric is complete), `gap_days`, `degraded` (true when coverage stays
+degraded, §9.2), `degraded_reason`, `requests_used`, `unclassified_bots`;
 with `command: scope`, `repositories` (comma-separated) and
 `repository_count` instead.
 
@@ -1834,11 +1847,42 @@ Jobs:
    GSR Slack job's shape, naming each job's result and linking the run
    and the workflow page, posting to `vars.SLACK_CHANNEL_ID` with
    `secrets.SLACK_BOT_TOKEN`. Without both it warns and skips, so a fork
-   without Slack does not fail twice. The degradation notice of §13's
-   hardening phase is not built yet: a second, non-failing notice when
-   `coverage_complete` is false for more than a configured number of
-   consecutive days, so a silent degradation (a revoked token producing
-   `403`s on one repository) does not go unnoticed for a week.
+   without Slack does not fail twice.
+
+Coverage that stays degraded gets a second, non-failing notice, so a
+silent degradation (a revoked token producing `403`s on one
+repository) does not go unnoticed for a week. Each `collect` logs in
+the store's `run_log`, keeping the newest 14 runs, the repositories it
+could not read, those in scope whose item sync stopped short (§6.2),
+and the days among the newest `recent_days` of the window on which a
+repository was in scope and an enabled metric was not complete; a day
+before the runs horizon (§7.3), which can never be complete, is
+lagging for a run metric when some repository's own `runs` coverage
+misses it, and not otherwise. A
+target counts as degraded when the same repository is unreadable on each of
+the newest `unreadable_runs` runs (default 2), the same repository is
+mid-sync on each of the newest `unfinished_runs` (default 3), or the
+same recent day (default the newest 7) is not complete on each of the
+newest `partial_runs` (default 3), all under `notify.degraded`. A
+streak must hold the same name throughout, compared without case as
+store keys are, so a cold start, which fills the newest days first,
+and a one-off outage stay quiet. A repository the previous run logged
+unreadable stays logged until every enabled read of it, its item
+listing, its recent runs, its item enrichment and its job counts, ends
+cleanly, or it leaves the scope, so a budget stop or a step an outage
+cut short keeps its streak, as does an item or run left to enrich. An
+outage that ends item enrichment or job counts makes each repository
+still holding an id to read unreadable, which starts a streak; a later
+job-count pass of the same run that reads its ids replaces that. A run
+whose scope read fails reads
+no repository: it logs the owner itself unreadable, so repeated
+outages fire even with nothing stored, and keeps each repository the
+previous run logged unreadable. A run the budget stops before the
+scope resolves logs nothing. The run
+summary's Degraded table names each trigger, and the `degraded` and
+`degraded_reason` outputs say whether any fired and which, on one line
+of at most 500 characters naming up to five repositories or days per
+trigger.
 
 Timeout 60 minutes for `build`: the budget, not the clock, bounds a cold
 start, but a budgeted run must have room to spend it. The run step sets
@@ -2113,7 +2157,15 @@ and nothing published lets a reader infer it.
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
-  "cache": { "directory": null }
+  "cache": { "directory": null },
+  "notify": {
+    "degraded": {
+      "unreadable_runs": 2,
+      "unfinished_runs": 3,
+      "partial_runs": 3,
+      "recent_days": 7
+    }
+  }
 }
 ```
 
@@ -2122,6 +2174,12 @@ An empty `member_orgs` means the target owner itself; a target's own
 for that target alone (§7.2). `budget.graphql_points` must be at
 least 10; the schema rejects a smaller allowance, which may not
 complete one item in a run.
+`notify.degraded` sets the streaks that report coverage degraded
+(§9.2): each `*_runs` key takes 1 to 14 runs, and `recent_days` 1 to
+730 days. A day stays among the newest `recent_days` of the window for
+no more than `recent_days` daily runs, so `partial_runs` must not exceed
+`recent_days` or `window.days`; validation rejects a streak that could
+never fire.
 
 The loader reads one source, highest first: `--config-data`/`config`
 input; `--config PATH`; `$GHS_CONFIG` in the environment;

@@ -199,6 +199,67 @@ def test_loads_rejects_garbage(raw: str) -> None:
         loads(raw)
 
 
+def test_notify_thresholds_default_and_override() -> None:
+    """Unset thresholds take the defaults; a set one replaces its default."""
+    from github_statistics.config import loads
+    from github_statistics.config.models import Degraded
+
+    assert loads(_raw()).notify.degraded == Degraded(2, 3, 3, 7)
+    config = loads(_raw(notify={"degraded": {"unreadable_runs": 4}}))
+    assert config.notify.degraded == Degraded(4, 3, 3, 7)
+
+
+def test_notify_thresholds_written_as_floats_load_as_ints() -> None:
+    """A schema-valid ``2.0`` loads as ``int``, so it can slice the run log."""
+    from github_statistics.config import loads
+
+    names = ("unreadable_runs", "unfinished_runs", "partial_runs", "recent_days")
+    config = loads(_raw(notify={"degraded": dict.fromkeys(names, 2.0)}))
+    for name in names:
+        value = getattr(config.notify.degraded, name)
+        assert type(value) is int
+        assert value == 2
+
+
+@pytest.mark.parametrize(
+    "degraded",
+    [{"unreadable_runs": 0}, {"partial_runs": 15}, {"recent_days": 0}, {"runs": 2}],
+)
+def test_schema_rejects_bad_notify_thresholds(degraded: dict[str, Any]) -> None:
+    """A streak of no runs, one longer than the run log, or a typo fails."""
+    from github_statistics.config import ConfigError
+    from github_statistics.config.schema import validate
+
+    with pytest.raises(ConfigError, match=r"notify\.degraded"):
+        validate(_doc(notify={"degraded": degraded}))
+
+
+@pytest.mark.parametrize(
+    ("document", "limit"),
+    [
+        ({"notify": {"degraded": {"recent_days": 2}}}, "recent_days"),
+        ({"notify": {"degraded": {"partial_runs": 8}}}, "recent_days"),
+        (
+            {
+                "window": {"days": 7},
+                "notify": {"degraded": {"partial_runs": 8, "recent_days": 9}},
+            },
+            "window.days",
+        ),
+    ],
+    ids=["recent-days-below-default", "above-default-recent-days", "above-window"],
+)
+def test_schema_rejects_a_partial_streak_no_daily_run_reaches(
+    document: dict[str, Any], limit: str
+) -> None:
+    """A day stays recent for at most ``min(recent_days, window.days)`` runs."""
+    from github_statistics.config import ConfigError
+    from github_statistics.config.schema import validate
+
+    with pytest.raises(ConfigError, match=rf"notify\.degraded\.partial_runs.*{limit}"):
+        validate(_doc(**document))
+
+
 def test_dump_round_trips() -> None:
     """A dumped configuration loads back to an equal one."""
     from github_statistics.config import loads
