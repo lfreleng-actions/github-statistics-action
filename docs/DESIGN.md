@@ -1558,11 +1558,16 @@ Under `<output>/<owner>/`, with hyphens for underscores in file names
   `srcset`; the page links to the master. Each width lies within
   1..`render.width`; `render` refuses one outside it before writing a
   file.
-- `img/<metric>-<class>.svg` when `render.svg` is on (off by default:
-  resolution-independent and small for 730 polygons, but gradients and
-  hatching inflate it). The renderer draws PNG alone for now, so
-  `render` refuses `render.svg` on, before writing a file, rather
-  than report success without the SVGs.
+- `img/<metric>-<class>.svg` when `render.svg` is on (off by default),
+  saved from the same figure as the master. Each face keeps the flat
+  colour the PNG gives it, with no gradient and no embedded raster.
+  matplotlib writes one hatch `<pattern>` per slab colour and reuses
+  it across slabs and legend swatches. Text becomes outlines
+  (`svg.fonttype: path`), so every viewer shows DejaVu Sans, with or
+  without the font installed, at some cost in size. A fixed `svg.hashsalt`
+  and no `Date` or `Creator` metadata make the SVG as reproducible as
+  the PNG. A 365-day 3840×2160 chart with three gap slabs weighs
+  593,878 bytes.
 
 Pull requests and issues draw opened and closed, workflows runs and
 jobs, workflow outcomes succeeded and failed. On a tie the back row
@@ -1599,7 +1604,8 @@ site/
   <owner>/index.html      charts (tabs: everyone / members / external
                           contributors / our bots / external bots),
                           coverage notes, tables, data downloads
-  <owner>/img/*.png       written by `render`
+  <owner>/img/*.png       written by `render`, and *.svg with
+                          `render.svg` on
   <owner>/data/*          written by `export`
 ```
 
@@ -1641,7 +1647,10 @@ figures may mix two reads)`. A target page has a section per charted
 metric with one tab per view, built from radio inputs and CSS so it works without
 JavaScript; each tab shows the 1920-px derivative with its size,
 descriptive `alt` text and a link to the master, and every image but the
-first carries `loading="lazy"`. A note counts the days without data, or
+first carries `loading="lazy"`. With `render.svg` on, a chart whose
+SVG `render` wrote gains a download line beneath it linking `PNG`
+(the file the image links to) and `SVG`; the image shown stays the
+PNG, and the landing page links no SVG. A note counts the days without data, or
 with partial data, and for workflows adds that GitHub lists runs for
 about a year. The contributor table starts with the bot classes hidden,
 a checkbox per class showing them; the note beneath it says membership

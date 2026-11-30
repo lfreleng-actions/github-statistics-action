@@ -239,14 +239,19 @@ def test_derivatives_take_each_configured_width(tmp_path: Path) -> None:
     assert widths == [96, 192]
 
 
-def test_svg_output_is_refused_before_any_file_is_written(tmp_path: Path) -> None:
+def test_svg_is_written_beside_each_master(tmp_path: Path) -> None:
     from github_statistics.config.models import Render
 
     render = Render(width=384, height=216, derivatives=(192,), svg=True)
-    with pytest.raises(ValueError, match=r"render\.svg"):
-        _render(tmp_path, _config(render=render, classes=("all",)))
+    charts = _render(tmp_path, _config(render=render, classes=("all",)))
 
-    assert not (tmp_path / "acme").exists()
+    img = tmp_path / "acme" / "img"
+    assert charts
+    for chart in charts:
+        svg = img / chart.chart.path.with_suffix(".svg").name
+        assert chart.chart.svg == svg
+        assert chart.paths == (chart.chart.path, *chart.derivatives, svg)
+        assert svg.read_bytes().startswith(b"<?xml")
 
 
 def test_oversized_derivative_is_refused_before_any_file_is_written(

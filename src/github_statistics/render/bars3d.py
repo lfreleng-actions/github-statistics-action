@@ -252,12 +252,16 @@ def _draw_rows(
 
 
 def render_chart(
-    spec: ChartSpec, path: Path, *, style: Style = Style()
+    spec: ChartSpec, path: Path, *, style: Style = Style(), svg: Path | None = None
 ) -> RenderedChart:
     """Render ``spec`` to a PNG at ``path`` and report what was drawn.
 
     The file is always a PNG written at exactly ``path``; its suffix
-    neither selects the format nor gains a ``.png``.
+    neither selects the format nor gains a ``.png``. With ``svg``, the
+    same figure is also written there as SVG: flat face colours, one
+    pattern per hatch colour, text as outlines so every viewer shows
+    the same glyphs, and no date or creator, so it is as reproducible
+    as the PNG.
 
     Uses the Agg canvas directly, without ``pyplot``, so no global
     backend or figure state changes. Renders start from matplotlib's
@@ -278,6 +282,8 @@ def render_chart(
                 "font.family": style.font_family,
                 "hatch.linewidth": style.hatch_width_pt,
                 "savefig.bbox": "standard",
+                "svg.fonttype": "path",
+                "svg.hashsalt": "github-statistics",
             }
         ),
     ):
@@ -304,6 +310,14 @@ def render_chart(
             facecolor=style.background,
             metadata={"Software": None},
         )
+        if svg is not None:
+            svg.parent.mkdir(parents=True, exist_ok=True)
+            figure.savefig(
+                svg,
+                format="svg",
+                facecolor=style.background,
+                metadata={"Date": None, "Creator": None},
+            )
     width, height = (round(v) for v in figure.get_size_inches() * style.dpi)
     return RenderedChart(
         path=path,
@@ -315,4 +329,5 @@ def render_chart(
         legend=plan.legend,
         legend_box=legend,
         peak_labels=labels,
+        svg=svg,
     )

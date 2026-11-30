@@ -270,6 +270,71 @@ def test_master_is_4k_and_derivatives_have_the_requested_width(tmp_path: Path) -
             assert image.size == (width, width * 9 // 16)
 
 
+# Measured at 3840x2160 for the chart below; the bound sits 25% above it.
+SVG_MEASURED_BYTES = 593_878
+SVG_BOUND_BYTES = SVG_MEASURED_BYTES * 5 // 4
+
+
+def test_year_with_gaps_writes_a_small_reproducible_svg(tmp_path: Path) -> None:
+    """A 365-day chart with gaps writes well-formed SVG, every bar and slab, within the size bound."""
+    import xml.etree.ElementTree as ET
+
+    from matplotlib.colors import to_hex
+
+    from github_statistics.render import Style, render_chart
+    from github_statistics.render.furniture import shade
+
+    n = 365
+    coverage = ["complete"] * n
+    coverage[40:52] = ["none"] * 12
+    coverage[200:203] = ["none"] * 3
+    coverage[300] = "partial"
+    spec = _spec(
+        [(day * 37) % 50 for day in range(n)],
+        [(day * 53) % 40 for day in range(n)],
+        coverage=coverage,
+    )
+
+    chart = render_chart(spec, tmp_path / "a.png", svg=tmp_path / "a.svg")
+    again = render_chart(spec, tmp_path / "b.png", svg=tmp_path / "b.svg")
+
+    assert chart.svg == tmp_path / "a.svg"
+    data = (tmp_path / "a.svg").read_bytes()
+    assert data == (tmp_path / "b.svg").read_bytes()
+    assert again.path.read_bytes() == chart.path.read_bytes()
+    assert len(data) <= SVG_BOUND_BYTES
+    assert b"<image" not in data
+    assert b"Gradient" not in data
+    root = ET.fromstring(data)
+    ns = "{http://www.w3.org/2000/svg}"
+    assert root.tag == f"{ns}svg"
+    assert len(root.findall(f".//{ns}pattern")) == 2
+    assert root.find(f".//{ns}text") is None
+    style = Style()
+    faces = {
+        to_hex(shade(series.colour, factor))
+        for series in (spec.first, spec.second)
+        for factor in (style.side_shade, style.top_shade, style.front_shade)
+    }
+    fills = [
+        path.get("style", "").split(";")[0].removeprefix("fill: ")
+        for path in root.iter(f"{ns}path")
+    ]
+    # Each legend swatch draws three faces: two series swatches, then
+    # one hatched swatch per gap kind.
+    gap_kinds = len(chart.legend) - 2
+    assert chart.gap_slabs == 3
+    assert sum(fill in faces for fill in fills) == chart.bar_polygons + 3 * 2
+    assert chart.bar_polygons == 3 * sum(
+        value > 0 and state != "none"
+        for values in (spec.first.values, spec.second.values)
+        for value, state in zip(values, coverage, strict=True)
+    )
+    assert sum(fill.startswith("url(#h") for fill in fills) == 3 * (
+        chart.gap_slabs + gap_kinds
+    )
+
+
 def test_derivative_wider_than_master_is_rejected(tmp_path: Path) -> None:
     """Upscaling is refused."""
     from github_statistics.render import render_chart, write_derivatives

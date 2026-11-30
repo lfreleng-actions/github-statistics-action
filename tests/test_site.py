@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -266,6 +267,25 @@ def test_target_page_tables_tabs_and_notes(tmp_path: Path) -> None:
     boxes = [a for a in page.find("input") if a.get("type") == "checkbox"]
     assert {a.get("value") for a in boxes} == {"org_bot", "external_bot"}
     assert not any("checked" in a for a in boxes)
+
+
+@pytest.mark.parametrize("svg", [True, False])
+def test_svg_is_linked_beside_the_master_when_on(tmp_path: Path, svg: bool) -> None:
+    _seed(tmp_path / "cache", "acme", "acme/a", "alice")
+    _charts(tmp_path / "site", "acme")
+    img = tmp_path / "site" / "acme" / "img"
+    (img / "issues-member.svg").write_text("<svg/>", encoding="utf-8")
+    config = json.dumps({"targets": [{"owner": "acme"}], "render": {"svg": svg}})
+    result = _run(tmp_path, "site", "acme", extra=("--config-data", config))
+    assert result.exit_code == 0, result.output
+    page = _Page((tmp_path / "site" / "acme" / "index.html").read_text("utf-8"))
+    links = [a["href"] for a in page.find("a")]
+    assert ("img/issues-member.svg" in links) is svg
+    assert links.count("img/issues-member.png") == (2 if svg else 1)
+    sources = [tag["src"] or "" for tag in page.find("img")]
+    assert not any(src.endswith(".svg") for src in sources)
+    landing = (tmp_path / "site" / "index.html").read_text("utf-8")
+    assert ".svg" not in landing
 
 
 def test_missing_charts_and_data_are_named_not_linked(tmp_path: Path) -> None:

@@ -250,10 +250,14 @@ def _lazy_after_first(charts: Iterable[dict[str, Any] | None]) -> None:
 
 
 def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str, Any]:
-    """The context of one target's page."""
+    """The context of one target's page.
+
+    With ``render.svg`` on, a chart whose SVG `render` wrote links it
+    beside the PNG master; the image shown stays the PNG.
+    """
     metrics: list[dict[str, Any]] = []
     for metric, grades in site.series.coverage.items():
-        views = [
+        views: list[dict[str, Any]] = [
             {
                 "id": f"{metric}-{view}".replace("_", "-"),
                 "label": VIEW_LABELS[view],
@@ -261,6 +265,10 @@ def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str,
             }
             for view in config.classes
         ]
+        for view in views:
+            svg = owner_dir / "img" / f"{view['id']}.svg"
+            if view["chart"] is not None and config.render.svg and svg.is_file():
+                view["chart"]["svg"] = f"img/{svg.name}"
         metrics.append(
             {
                 "name": metric.replace("_", "-"),
