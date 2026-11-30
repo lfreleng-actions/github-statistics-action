@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import importlib
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -664,6 +664,145 @@ def test_apply_reads_run_history_once_for_every_departed_repository(
 
         assert changes.left == ("acme/a", "acme/b", "acme/c")
         assert calls == {"earliest_run_day": 2, "days_missing_jobs": 1}
+
+
+@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
+@pytest.mark.parametrize("gap", [1, 7])
+def test_apply_ends_a_departure_at_its_last_read_day(gap: int) -> None:
+    from github_statistics.collect.run import window_coverage
+    from github_statistics.store import Store
+
+    read = TODAY - timedelta(days=gap + 1)
+    with Store(Path(":memory:")) as store:
+        for repo in ("acme/a", "acme/b"):
+            store.enter_scope(repo, WINDOW)
+        _cover(store, "acme/b")
+        for metric in ITEM_METRICS:
+            store.add_coverage("acme/a", metric, WINDOW, read)
+        changes = _api().apply_scope(
+            store,
+            _scope(["b@2019-01-01T00:00:00Z"], {"a": "archived"}),
+            today=TODAY,
+            window_start=WINDOW,
+            metrics=ITEM_METRICS,
+        )
+        _, gaps = window_coverage(store, "acme", list(ITEM_METRICS), WINDOW, YESTERDAY)
+
+        assert changes.left == ("acme/a",)
+        assert changes.purged == ()
+        assert store.in_scope(read) == ["acme/a", "acme/b"]
+        assert store.in_scope(read + timedelta(days=1)) == ["acme/b"]
+        assert gaps == 0
+
+
+def test_apply_purges_a_departure_whose_trailing_gap_is_too_long() -> None:
+    from github_statistics.store import Store
+
+    with Store(Path(":memory:")) as store:
+        store.enter_scope("acme/a", WINDOW)
+        for metric in ITEM_METRICS:
+            store.add_coverage("acme/a", metric, WINDOW, TODAY - timedelta(days=9))
+        changes = _api().apply_scope(
+            store,
+            _scope([], {"a": "archived"}),
+            today=TODAY,
+            window_start=WINDOW,
+            metrics=ITEM_METRICS,
+        )
+
+        assert changes.purged == ("acme/a",)
+        assert store.stored_repositories() == []
+
+
+@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
+def test_apply_trims_a_bounded_gap_that_fills_a_seven_day_window() -> None:
+    from github_statistics.store import Store
+
+    week = TODAY - timedelta(days=7)
+    with Store(Path(":memory:")) as store:
+        store.enter_scope("acme/a", WINDOW)
+        for metric in ITEM_METRICS:
+            store.add_coverage("acme/a", metric, WINDOW, week - timedelta(days=1))
+        changes = _api().apply_scope(
+            store,
+            _scope([], {"a": "archived"}),
+            today=TODAY,
+            window_start=week,
+            metrics=ITEM_METRICS,
+        )
+
+        assert changes.purged == ()
+        assert store.scope_intervals("acme/a") == [(WINDOW, week)]
+
+
+def test_apply_does_not_trim_to_a_day_only_the_horizon_excuses() -> None:
+    from github_statistics.store import Store
+
+    with Store(Path(":memory:")) as store:
+        for repo in ("acme/a", "acme/b"):
+            store.enter_scope(repo, WINDOW)
+        store.add_coverage("acme/b", "runs", WINDOW, YESTERDAY)
+        store.upsert_runs([_run("acme/b", YESTERDAY, 3)])
+        changes = _api().apply_scope(
+            store,
+            _scope(["b@2019-01-01T00:00:00Z"], {"a": "archived"}),
+            today=TODAY,
+            window_start=WINDOW,
+            metrics=("workflows",),
+        )
+
+        assert changes.purged == ("acme/a",)
+        assert store.stored_repositories() == ["acme/b"]
+
+
+@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
+def test_apply_trims_a_stored_departure_and_keeps_it() -> None:
+    from github_statistics.store import Store
+
+    left = date(2026, 1, 1)
+    with Store(Path(":memory:")) as store:
+        store.enter_scope("acme/a", WINDOW)
+        store.leave_scope("acme/a", left)
+        for metric in ITEM_METRICS:
+            store.add_coverage("acme/a", metric, WINDOW, left - timedelta(days=2))
+        changes = _api().apply_scope(
+            store, _scope([]), today=TODAY, window_start=WINDOW, metrics=ITEM_METRICS
+        )
+
+        assert changes.purged == ()
+        assert store.scope_intervals("acme/a") == [(WINDOW, left - timedelta(days=1))]
+
+
+@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
+def test_apply_trimmed_departure_returns_from_its_return_day() -> None:
+    from github_statistics.store import Store
+
+    later = date(2026, 6, 10)
+    with Store(Path(":memory:")) as store:
+        store.enter_scope("acme/a", WINDOW)
+        for metric in ITEM_METRICS:
+            store.add_coverage("acme/a", metric, WINDOW, TODAY - timedelta(days=2))
+        _api().apply_scope(
+            store,
+            _scope([], {"a": "archived"}),
+            today=TODAY,
+            window_start=WINDOW,
+            metrics=ITEM_METRICS,
+        )
+        back = _api().apply_scope(
+            store,
+            _scope(["a@2019-01-01T00:00:00Z"]),
+            today=later,
+            window_start=WINDOW,
+            metrics=ITEM_METRICS,
+        )
+
+        assert back.entered == ("acme/a",)
+        assert back.purged == ()
+        assert store.scope_intervals("acme/a") == [
+            (WINDOW, YESTERDAY),
+            (later, None),
+        ]
 
 
 runner = CliRunner()
