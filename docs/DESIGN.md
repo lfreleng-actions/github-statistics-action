@@ -1011,14 +1011,20 @@ default, and each read still runs up to the present:
    repository whose `oldest` for runs has not reached the window
    start, newest slice first, until the budget runs out or coverage
    completes.
-6. **Job counts of the backfill**: once the runs backfill has ended
-   and before the sweep, step 4's job counts again, for the
-   repositories whose run backfill stored runs. A run whose backfill
-   stored nothing skips it, so a warm day costs nothing extra. It runs
-   even when step 5 spent the REST budget, since GraphQL draws on its
-   own pool.
-7. **Sweep** for late re-runs (§6.4), where due, for each repository
+6. **Sweep** for late re-runs (§6.4), where due, for each repository
    whose recent runs step 3 read in full.
+7. **Job counts of the backfill and the sweep**: once the runs
+   backfill and the sweep have ended, step 4's job counts again, for
+   the repositories whose run backfill stored runs or whose sweep left
+   a concluded run waiting for a job count that was not waiting before:
+   a re-run whose count it cleared, or a run it saw conclude. The step
+   reads that from the store, so a sweep an outage cuts short still
+   has what it stored counted. The sweep comes first so this step counts a run
+   the sweep clears in the same run, rather than publishing its day as
+   partial until the next. A repository whose backfill stored nothing
+   and whose sweep cleared nothing skips it, so a warm day costs
+   nothing extra. It runs even when step 5 or 6 spent the REST budget,
+   since GraphQL draws on its own pool.
 
 A disabled metric's collectors do not run. A spent budget, or a rate
 limit that outlasts the retries, ends the step it meets, each later
@@ -1118,7 +1124,7 @@ it names the time limit, at `INFO` rather than `WARNING`, and gives
 no advice to raise a count, which cannot help. A run that
 exhausts its budget exits zero with a notice; coverage says what
 remains. Steps 3 and 4 are still never starved by step 5, which
-step 6 follows rather than replaces, so the most recent days are always
+step 7 follows rather than replaces, so the most recent days are always
 current even while history is still filling in.
 
 Everything is idempotent: writes are `INSERT OR REPLACE` keyed by GitHub

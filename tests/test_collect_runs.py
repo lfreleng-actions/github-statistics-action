@@ -959,8 +959,8 @@ async def _sweep(store: Any, budget: Any = None) -> Any:
         return await _api().sweep_runs(transport, store, "acme", "a", now=NOW)
 
 
-def _store_run(store: Any, run: dict[str, Any], jobs: int) -> None:
-    """Store ``run``, as listed, with a job count of ``jobs``."""
+def _store_run(store: Any, run: dict[str, Any], jobs: int | None) -> None:
+    """Store ``run``, as listed, with a job count of ``jobs``, or none."""
     from github_statistics.store import Run
 
     store.upsert_runs(
@@ -980,7 +980,8 @@ def _store_run(store: Any, run: dict[str, Any], jobs: int) -> None:
             )
         ]
     )
-    store.set_job_counts({run["id"]: jobs})
+    if jobs is not None:
+        store.set_job_counts({run["id"]: jobs})
 
 
 @respx.mock
@@ -1040,6 +1041,35 @@ async def test_a_sweep_finds_a_rerun_and_clears_its_job_count(
         assert result.swept is True
         [run] = store.runs_between(date(2026, 1, 1), YESTERDAY)
         assert (run.attempt, run.jobs) == (2, None)
+
+
+@pytest.mark.parametrize(("attempt", "cleared"), [(2, 1), (1, 0)])
+@respx.mock
+async def test_a_sweep_reports_the_job_counts_it_clears(
+    attempt: int, cleared: int
+) -> None:
+    first = _listed(1, _at(5))
+    _Actions([dict(first, run_attempt=attempt)])
+    with _store() as store:
+        _store_run(store, first, jobs=3)
+        _seed(store, watermark=_at(9), etag=ETAG, swept_to=_at(2, 6))
+
+        result = await _sweep(store)
+
+        assert result.cleared == cleared
+
+
+@respx.mock
+async def test_a_sweep_reports_a_run_it_sees_conclude() -> None:
+    running = _listed(1, _at(5), status="in_progress", conclusion=None)
+    _Actions([_listed(1, _at(5))])
+    with _store() as store:
+        _store_run(store, running, jobs=None)
+        _seed(store, watermark=_at(9), etag=ETAG, swept_to=_at(2, 6))
+
+        result = await _sweep(store)
+
+        assert result.cleared == 1
 
 
 @respx.mock

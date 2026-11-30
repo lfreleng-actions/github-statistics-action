@@ -26,6 +26,9 @@ class SweepResult:
     ``due``: a sweep was due, so one started. ``swept``: it ended, with no
     spent budget or unreadable repository, and moved ``swept_to``.
     ``unreadable`` and ``stalled`` are as on `RunSyncResult`.
+    ``cleared``: how many concluded runs of the repository lack a job
+    count that did not before the sweep: re-runs whose count it
+    cleared, runs it saw conclude, and runs it stored for the first time.
     """
 
     repo: str
@@ -35,6 +38,17 @@ class SweepResult:
     swept: bool
     unreadable: int | None = None
     stalled: bool = False
+    cleared: int = 0
+
+
+def uncounted_runs(store: Store, key: str) -> set[int]:
+    """The ids of the concluded runs of ``key`` with no job count, to be counted."""
+    rows = store.connection.execute(
+        "SELECT id FROM runs"
+        " WHERE repo = ? AND jobs IS NULL AND conclusion IS NOT NULL",
+        (key,),
+    )
+    return {int(run_id) for (run_id,) in rows}
 
 
 async def sweep_runs(
@@ -58,13 +72,23 @@ async def sweep_runs(
     not reach that falls below the retry's start goes unswept. An hour
     over the listing cap is read up to the cap and still moves
     ``swept_to``, as in the backfill: no later sweep could read more.
+    A sweep cut short still reports the job counts it cleared.
     """
     # The sweep reads its own window; the sync window start goes unused.
     day = now.astimezone(UTC).date()
     sync = _RunSync(transport, store, f"{owner}/{repo}", window_start=day, now=now)
     swept_to = sync.state.swept_to
     due = swept_to is None or swept_to < now - SWEEP_EVERY
+    before = uncounted_runs(store, sync.key) if due else set()
     swept = due and await sync.guarded(sync.sweep)
+    cleared = len(uncounted_runs(store, sync.key) - before) if due else 0
     return SweepResult(
-        sync.key, sync.runs, sync.pages, due, swept, sync.unreadable, sync.stalled
+        sync.key,
+        sync.runs,
+        sync.pages,
+        due,
+        swept,
+        sync.unreadable,
+        sync.stalled,
+        cleared,
     )
