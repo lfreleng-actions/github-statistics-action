@@ -585,7 +585,6 @@ async def test_disabled_metrics_skip_their_collectors(
     assert names == {"scope", "members", "enrich_items", "items.start", "items.end"}
 
 
-@pytest.mark.xfail(strict=True)
 async def test_reviews_alone_still_list_and_enrich_items(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -6,13 +6,15 @@ A day is ``complete`` when every repository in scope that day has
 coverage over it, ``partial`` when some do and ``none`` when none does
 or no repository is in scope. Workflow days before the owner's runs
 horizon are ``none``, and a workflows day with a concluded run whose
-job count is still unread is at best ``partial``.
+job count is still unread is at best ``partial``. A reviews day is at
+best ``partial`` while a pull request open across it waits for its
+reviews to be read.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 
 from ..collect import ISSUES_METRIC, PULL_REQUESTS_METRIC, RUNS_METRIC, runs_horizon
 from ..render.model import Coverage
@@ -22,6 +24,7 @@ PULL_REQUESTS = "pull_requests"
 ISSUES = "issues"
 WORKFLOWS = "workflows"
 WORKFLOW_OUTCOMES = "workflow_outcomes"
+REVIEWS = "reviews"
 
 # The store's coverage metric behind each charted metric.
 COVERAGE_METRIC = {
@@ -29,6 +32,7 @@ COVERAGE_METRIC = {
     ISSUES: ISSUES_METRIC,
     WORKFLOWS: RUNS_METRIC,
     WORKFLOW_OUTCOMES: RUNS_METRIC,
+    REVIEWS: PULL_REQUESTS_METRIC,
 }
 _RUN_METRICS = (WORKFLOWS, WORKFLOW_OUTCOMES)
 
@@ -36,6 +40,24 @@ _RUN_METRICS = (WORKFLOWS, WORKFLOW_OUTCOMES)
 def _covers(ranges: Sequence[DayRange], day: date) -> bool:
     """Whether ``day`` lies in one of ``ranges``."""
     return any(r.from_day <= day <= r.to_day for r in ranges)
+
+
+def reviews_unread(store: Store, days: Sequence[date]) -> set[tuple[str, date]]:
+    """``(repo, day)`` pairs among ``days`` whose reviews could still change.
+
+    Each pull request still waiting for its reviews to be read holds
+    every day from its creation to its last update.
+    """
+    if not days:
+        return set()
+    first, last = min(days), max(days)
+    held: set[tuple[str, date]] = set()
+    for repo, created, updated in store.reviews_unread_spans(first, last):
+        day = max(created, first)
+        while day <= min(updated, last):
+            held.add((repo, day))
+            day += timedelta(days=1)
+    return held
 
 
 def _grade(covered: int, total: int) -> Coverage:
@@ -64,6 +86,7 @@ def daily_coverage(
     }
     horizon = runs_horizon(store, owner) if days else None
     missing_jobs = set(store.days_missing_jobs(days[0], days[-1])) if days else set()
+    unread = reviews_unread(store, days) if REVIEWS in metrics else set()
     result: dict[str, tuple[Coverage, ...]] = {}
     for metric in metrics:
         store_metric = COVERAGE_METRIC[metric]
@@ -79,6 +102,12 @@ def daily_coverage(
                 metric == WORKFLOWS
                 and grade is Coverage.COMPLETE
                 and any((repo, day) in missing_jobs for repo in day_repos)
+            ):
+                grade = Coverage.PARTIAL
+            if (
+                metric == REVIEWS
+                and grade is Coverage.COMPLETE
+                and any((repo, day) in unread for repo in day_repos)
             ):
                 grade = Coverage.PARTIAL
             grades.append(grade)

@@ -24,12 +24,13 @@ COVERAGE_LABELS = {
     "issues": "Issues",
     "workflows": "Workflows",
     "workflow_outcomes": "Workflow outcomes",
+    "reviews": "Reviews",
 }
 HORIZON_NOTE = (
     "GitHub lists workflow runs for about a year; earlier days show as no data."
 )
 _RUN_METRICS = ("workflows", "workflow_outcomes")
-_ITEM_METRICS = ("pull_requests", "issues")
+_ITEM_METRICS = ("pull_requests", "issues", "reviews")
 
 
 def days_text(count: int) -> str:

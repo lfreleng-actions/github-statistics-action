@@ -113,15 +113,11 @@ def test_unread_job_counts_make_a_workflows_day_partial() -> None:
         assert _coverage(store, "workflow_outcomes") == "NNCCCCCCCC"
 
 
-@pytest.mark.xfail(strict=True)
 def test_unread_reviews_hold_overlapping_days_partial() -> None:
     from github_statistics.config import Config, Target
     from github_statistics.config.models import Metrics, Window
     from github_statistics.series import build_series
     from github_statistics.store import Enrichment, Item
-
-    # Typed loosely until the reviews metric exists.
-    loose: Any = Metrics
 
     def item(number: int, created: int, updated: int, kind: str = "pr") -> Any:
         return Item(
@@ -139,7 +135,7 @@ def test_unread_reviews_hold_overlapping_days_partial() -> None:
 
     target = Target("acme")
     config = Config(
-        targets=(target,), window=Window(days=10), metrics=loose(reviews=True)
+        targets=(target,), window=Window(days=10), metrics=Metrics(reviews=True)
     )
     with _store() as store:
         store.add_coverage("acme/a", "pull_requests", _day(1), _day(10))

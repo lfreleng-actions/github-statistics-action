@@ -51,6 +51,7 @@ def test_schema_accepts_the_design_example() -> None:
                 "issues": True,
                 "workflows": True,
                 "workflow_outcomes": False,
+                "reviews": False,
             },
             "classes": ["all", "member", "external", "org_bot", "external_bot", "bots"],
             "render": {
@@ -63,6 +64,7 @@ def test_schema_accepts_the_design_example() -> None:
                     "pull_requests": "closed",
                     "issues": "closed",
                     "workflows": "jobs",
+                    "reviews": "changes_requested",
                 },
             },
             "contributors": {"top_n": 100, "columns": ["merged_by"]},
@@ -595,15 +597,14 @@ def test_resolve_token_reads_the_named_variable() -> None:
     assert resolve_token(target, {"MY_T": ""}) is None
 
 
-@pytest.mark.xfail(strict=True)
 def test_reviews_metric_is_off_by_default_and_configurable() -> None:
     """``metrics.reviews`` and its back-on-tie and palette keys validate."""
     from github_statistics.config import loads
 
-    defaults: Any = loads(_raw())
+    defaults = loads(_raw())
     assert defaults.metrics.reviews is False
     assert defaults.render.back_on_tie.reviews == "changes_requested"
-    config: Any = loads(
+    config = loads(
         _raw(
             metrics={"reviews": True},
             render={

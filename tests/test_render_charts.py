@@ -498,15 +498,13 @@ def test_render_size_must_keep_the_master_shape(tmp_path: Path) -> None:
         _render(tmp_path, _config(render=Render(width=1000, height=500)))
 
 
-@pytest.mark.xfail(strict=True)
 def test_reviews_chart_draws_approved_and_changes_requested(tmp_path: Path) -> None:
     from github_statistics.config.models import Metrics
 
-    # Typed loosely until the reviews metric exists.
-    loose: Any = Metrics
-
     config = _config(
-        metrics=loose(pull_requests=False, issues=False, workflows=False, reviews=True),
+        metrics=Metrics(
+            pull_requests=False, issues=False, workflows=False, reviews=True
+        ),
         classes=("all",),
     )
     charts = _render(tmp_path, config)

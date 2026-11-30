@@ -497,7 +497,6 @@ def test_repository_table_reads_window_wide_coverage_once(
     assert table["acme/b"].coverage["workflows"] == 0.6
 
 
-@pytest.mark.xfail(strict=True)
 def test_repository_table_holds_review_shares_until_reviews_are_read() -> None:
     from dataclasses import replace
 

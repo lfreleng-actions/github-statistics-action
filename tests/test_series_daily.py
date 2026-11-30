@@ -396,14 +396,10 @@ def test_classes_sum_to_all_on_every_day(contents: tuple[list[Any], list[Any]]) 
         assert tuple(h + b for h, b in zip(humans, bots, strict=True)) == total
 
 
-@pytest.mark.xfail(strict=True)
 def test_reviews_count_approved_and_changes_requested_by_submitted_day() -> None:
     from github_statistics.config import Config, Target
     from github_statistics.config.models import Metrics, Window
     from github_statistics.store import Review
-
-    # Typed loosely until the reviews metric exists.
-    loose: Any = Metrics
 
     def review(review_id: int, login: str, state: str, day: int, kind: str) -> Any:
         return Review(
@@ -413,7 +409,7 @@ def test_reviews_count_approved_and_changes_requested_by_submitted_day() -> None
     config = Config(
         targets=(Target("acme"),),
         window=Window(days=10),
-        metrics=loose(reviews=True),
+        metrics=Metrics(reviews=True),
     )
     with _store() as store:
         store.replace_reviews(

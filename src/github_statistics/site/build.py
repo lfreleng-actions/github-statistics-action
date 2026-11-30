@@ -81,6 +81,7 @@ HEADINGS = {
     "issues": "Issues",
     "workflows": "Workflow runs and jobs",
     "workflow_outcomes": "Workflow outcomes",
+    "reviews": "Pull request reviews",
 }
 CLASS_LABELS = {
     "member": "member",
@@ -223,7 +224,7 @@ def _chart(
             site,
             metric,
             _total(series, metric, key, view),
-            key,
+            key.replace("_", " "),
             jobs=(metric, key) == ("workflows", "jobs"),
             view=view,
         )

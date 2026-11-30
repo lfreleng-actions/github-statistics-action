@@ -19,6 +19,8 @@ SERIES_COLOURS = MappingProxyType(
         "jobs": "#CC79A7",
         "succeeded": "#009E73",
         "failed": "#D55E00",
+        "approved": "#56B4E9",
+        "changes_requested": "#F0E442",
     }
 )
 

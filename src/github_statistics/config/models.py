@@ -56,6 +56,7 @@ class Metrics:
     issues: bool = True
     workflows: bool = True
     workflow_outcomes: bool = False
+    reviews: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class BackOnTie:
     pull_requests: str = "closed"
     issues: str = "closed"
     workflows: str = "jobs"
+    reviews: str = "changes_requested"
 
 
 @dataclass(frozen=True)

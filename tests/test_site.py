@@ -774,7 +774,6 @@ def test_site_command_gives_plain_jobs_when_only_ignored_runs_lack_counts(
     assert "<dt>Jobs</dt><dd>3</dd>" in text
 
 
-@pytest.mark.xfail(strict=True)
 def test_reviews_read_as_lower_bounds_while_mid_sync() -> None:
     from types import SimpleNamespace
 

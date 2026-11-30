@@ -166,6 +166,28 @@ class ActivityStore(StoreBase):
         rows = self._select_in(sql, (low, high), "repo", repos, "submitted_at, id")
         return [codec.review_from_row(row) for row in rows]
 
+    def reviews_unread_spans(
+        self, from_day: date, to_day: date
+    ) -> list[tuple[str, date, date]]:
+        """``(repo, created, updated)`` days of pull requests whose reviews are unread.
+
+        A pull request counts when its reviews were never read, or it
+        changed since, as in `items_needing_enrichment`, and its days
+        from creation to last update reach ``from_day`` to ``to_day``.
+        """
+        low, high = codec.day_bounds(from_day, to_day)
+        rows = self._connection.execute(
+            "SELECT repo, substr(created_at, 1, 10), substr(updated_at, 1, 10)"
+            " FROM items WHERE kind = 'pr'"
+            " AND (reviews_read_at IS NULL OR updated_at > reviews_read_at)"
+            " AND created_at < ? AND updated_at >= ? ORDER BY repo, number",
+            (high, low),
+        )
+        return [
+            (repo, codec.parse_day(created), codec.parse_day(updated))
+            for repo, created, updated in rows
+        ]
+
     # Runs
 
     def upsert_runs(self, runs: Iterable[Run]) -> None:
