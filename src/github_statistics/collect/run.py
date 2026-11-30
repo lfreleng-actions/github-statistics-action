@@ -4,8 +4,9 @@
 
 `collect` runs the collectors in a fixed order, sharing the
 transport's one budget: scope, public members, every repository's
-item listing, the recent runs, enrichment, the runs backfill, job
-counts of what that backfill stored, then the re-run sweep. Items come
+item listing, the recent runs, enrichment, the runs backfill, the
+re-run sweep, then job counts of what the backfill stored and the
+sweep cleared, so a re-run is counted in the same run. Items come
 first because their listing costs a small fraction of a cold runs
 read, and the recent runs and the first enrichment always come before
 the runs backfill, so yesterday is complete while history still
@@ -45,7 +46,7 @@ from .jobs import ALL_RUNS, enrich_jobs
 from .members import sync_members
 from .runs import _RunSync
 from .steps import Steps, each
-from .sweep import sweep_runs
+from .sweep import sweep_runs, uncounted_runs
 
 DAY = timedelta(days=1)
 SCOPE = "scope"
@@ -250,10 +251,14 @@ async def _sync(steps: Steps, transport: Transport, store: Store, plan: _Plan) -
         result = sync.result()
         steps.runs(sync.key, result.unreadable, result.stalled)
 
-    await _enrich(steps, transport, store, stored if plan.jobs else [])
-
+    cleared: list[str] = []
     if current:
-        await _sweep(steps, transport, store, [sync.key for sync in current], now)
+        keys = [sync.key for sync in current]
+        cleared = await _sweep(steps, transport, store, keys, now)
+
+    recount = set(stored) | set(cleared)
+    counted = [key for key in plan.keys if key in recount]
+    await _enrich(steps, transport, store, counted if plan.jobs else [])
 
 
 async def _enrich(
@@ -263,9 +268,9 @@ async def _enrich(
     runs: list[str],
     items: Sequence[str] = (),
 ) -> None:
-    """Steps 4 and 6: enrich the items of ``items``, then count the jobs of ``runs``.
+    """Steps 4 and 7: enrich the items of ``items``, then count the jobs of ``runs``.
 
-    Step 6 passes no ``items``: every item listing ends before step 4.
+    Step 7 passes no ``items``: every item listing ends before step 4.
     Either list may be empty, and skips its half. Reports the
     repositories they failed: an id that failed alone, unlike one the
     budget left, makes the repository holding it unreadable.
@@ -293,8 +298,15 @@ async def _enrich(
 
 async def _sweep(
     steps: Steps, transport: Transport, store: Store, keys: list[str], now: datetime
-) -> None:
-    """Step 7: the re-run sweep of ``keys``, where due."""
+) -> list[str]:
+    """Step 6: the re-run sweep of ``keys``, where due; the keys it cleared.
+
+    Those are the repositories holding a concluded run with no job count
+    that they did not hold before the step, so step 7 counts them. The
+    store is compared, not the results: a sweep cut short by an outage
+    has no result, yet keeps the pages it stored.
+    """
+    before = {key: uncounted_runs(store, key) for key in keys}
     sweeps = await each(
         steps,
         SWEEP,
@@ -311,6 +323,7 @@ async def _sweep(
         steps.runs(swept.repo, swept.unreadable, swept.stalled)
         if swept.due and not swept.swept and swept.unreadable is None:
             steps.stop(SWEEP)
+    return [key for key in keys if uncounted_runs(store, key) - before[key]]
 
 
 async def collect(
@@ -331,9 +344,10 @@ async def collect(
     of the reads. Steps: resolve the scope and apply it to the store;
     read public members; list the items of every repository, from its
     watermark or, with none yet, as its first sync; read the recent
-    runs; enrich items, then count jobs; backfill runs; count the jobs
-    of the runs the backfill stored, whatever REST budget it left; the
-    re-run sweep, where due. A disabled metric's collectors do not run. An empty scope
+    runs; enrich items, then count jobs; backfill runs; the re-run
+    sweep, where due; count the jobs of the runs the backfill stored and
+    the sweep cleared, whatever REST budget they left. A disabled
+    metric's collectors do not run. An empty scope
     makes no call after its resolution, and a scope the budget stops
     applies nothing. A repository whose read outlasts its retries is
     unreadable, and the outage ends its step; the repositories that

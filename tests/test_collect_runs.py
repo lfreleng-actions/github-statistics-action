@@ -1043,7 +1043,6 @@ async def test_a_sweep_finds_a_rerun_and_clears_its_job_count(
         assert (run.attempt, run.jobs) == (2, None)
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep reports no cleared count")
 @pytest.mark.parametrize(("attempt", "cleared"), [(2, 1), (1, 0)])
 @respx.mock
 async def test_a_sweep_reports_the_job_counts_it_clears(
@@ -1060,7 +1059,6 @@ async def test_a_sweep_reports_the_job_counts_it_clears(
         assert result.cleared == cleared
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep reports no cleared count")
 @respx.mock
 async def test_a_sweep_reports_a_run_it_sees_conclude() -> None:
     running = _listed(1, _at(5), status="in_progress", conclusion=None)

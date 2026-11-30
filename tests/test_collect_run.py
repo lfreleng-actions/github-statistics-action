@@ -193,7 +193,6 @@ def _watermark(store: Any, key: str) -> None:
     store.set_sync_state(SyncState(key, "items", watermark=NOW, oldest=NOW))
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_runs_the_steps_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """Scope, members, items, runs, enrichment, backfill, sweep, job counts."""
     store = _store()
@@ -221,7 +220,6 @@ async def test_runs_the_steps_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_a_run_the_sweep_clears_is_counted_in_the_same_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -242,7 +240,6 @@ async def test_a_run_the_sweep_clears_is_counted_in_the_same_run(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_a_sweep_an_outage_cuts_short_still_counts_what_it_cleared(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -375,7 +372,6 @@ async def test_a_warm_run_enriches_once(monkeypatch: pytest.MonkeyPatch) -> None
     assert names.count("enrich_jobs") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_a_budget_spent_in_backfill_still_enriches_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
