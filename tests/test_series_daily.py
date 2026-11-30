@@ -394,3 +394,48 @@ def test_classes_sum_to_all_on_every_day(contents: tuple[list[Any], list[Any]]) 
         humans = series.values(metric, name, "humans")
         bots = series.values(metric, name, "bots")
         assert tuple(h + b for h, b in zip(humans, bots, strict=True)) == total
+
+
+@pytest.mark.xfail(strict=True)
+def test_reviews_count_approved_and_changes_requested_by_submitted_day() -> None:
+    from github_statistics.config import Config, Target
+    from github_statistics.config.models import Metrics, Window
+    from github_statistics.store import Review
+
+    # Typed loosely until the reviews metric exists.
+    loose: Any = Metrics
+
+    def review(review_id: int, login: str, state: str, day: int, kind: str) -> Any:
+        return Review(
+            review_id, f"PRR_{review_id}", "acme/a", 1, login, kind, state, _at(day)
+        )
+
+    config = Config(
+        targets=(Target("acme"),),
+        window=Window(days=10),
+        metrics=loose(reviews=True),
+    )
+    with _store() as store:
+        store.replace_reviews(
+            "acme/a",
+            1,
+            [
+                review(1, "alice", "APPROVED", 3, "User"),
+                review(2, "bob", "CHANGES_REQUESTED", 4, "User"),
+                review(3, "bob", "APPROVED", 4, "User"),
+                review(4, "reviewer[bot]", "APPROVED", 4, "Bot"),
+                review(5, "reviewer[bot]", "COMMENTED", 4, "Bot"),
+                review(6, "alice", "DISMISSED", 5, "User"),
+            ],
+        )
+        series = _build(store, config)
+    approved = "reviews", "approved"
+    changes = "reviews", "changes_requested"
+    assert series.values(*approved, "member")[2] == 1
+    assert series.values(*approved, "external")[3] == 1
+    assert series.values(*approved, "external_bot")[3] == 1
+    assert series.values(*approved, "all")[3] == 2
+    assert series.values(*changes, "external")[3] == 1
+    assert sum(series.values(*approved, "all")) == 3
+    assert sum(series.values(*changes, "all")) == 1
+    assert set(series.coverage) == {"pull_requests", "issues", "workflows", "reviews"}

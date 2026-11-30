@@ -593,3 +593,24 @@ def test_resolve_token_reads_the_named_variable() -> None:
     assert resolve_token(target, {"MY_T": "secret"}) == "secret"
     assert resolve_token(target, {"GITHUB_TOKEN": "other"}) is None
     assert resolve_token(target, {"MY_T": ""}) is None
+
+
+@pytest.mark.xfail(strict=True)
+def test_reviews_metric_is_off_by_default_and_configurable() -> None:
+    """``metrics.reviews`` and its back-on-tie and palette keys validate."""
+    from github_statistics.config import loads
+
+    defaults: Any = loads(_raw())
+    assert defaults.metrics.reviews is False
+    assert defaults.render.back_on_tie.reviews == "changes_requested"
+    config: Any = loads(
+        _raw(
+            metrics={"reviews": True},
+            render={
+                "palette": {"approved": "#000000", "changes_requested": "#FFFFFF"},
+                "back_on_tie": {"reviews": "approved"},
+            },
+        )
+    )
+    assert config.metrics.reviews is True
+    assert config.render.back_on_tie.reviews == "approved"
