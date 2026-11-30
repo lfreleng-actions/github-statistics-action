@@ -44,6 +44,9 @@ jobs:
       actions: read # list and download the store artifact
       contents: read
       pages: write # configure-pages
+    outputs:
+      degraded: ${{ steps.statistics.outputs.degraded }}
+      degraded_reason: ${{ steps.statistics.outputs.degraded_reason }}
     steps:
       # yamllint disable-line rule:line-length
       - uses: lfreleng-actions/harden-runner-block-action@65ff87957e1cac2de3203a85dbb07c31810321cb  # v0.16.4
@@ -362,3 +365,69 @@ jobs:
               "text": "❌ The GitHub statistics workflow failed (build: ${{ needs.build.result }}, deploy: ${{ needs.deploy.result }}). Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/statistics.yaml"
             }
           # yamllint enable rule:line-length
+
+  # A second, non-failing notice: coverage that stays degraded fails no
+  # job, so a revoked token or an unreadable repository would go unseen.
+  notify-degraded:
+    name: "Notify Slack of degraded coverage"
+    needs: [build]
+    if: always() && needs.build.outputs.degraded == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions: {}
+    steps:
+      # yamllint disable-line rule:line-length
+      - uses: lfreleng-actions/harden-runner-block-action@65ff87957e1cac2de3203a85dbb07c31810321cb  # v0.16.4
+        with:
+          # yamllint disable-line rule:line-length
+          config: 'lfreleng-actions@6d4a65c5601afd6c2fbe52bda4b0024b132f265d'  # v0.19.0
+      - name: 'Harden runner (block)'
+        # yamllint disable-line rule:line-length
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        with:
+          egress-policy: 'block'
+          allowed-endpoints: >
+            ${{ env.CONNECTION_ALLOW_LIST }}
+
+      - name: "Check the Slack settings"
+        id: slack
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SLACK_BOT_TOKEN" ] && [ -n "$SLACK_CHANNEL_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SLACK_BOT_TOKEN or SLACK_CHANNEL_ID is not set;" \
+              "no Slack notice sent"
+          fi
+      # The reason names repositories, so jq builds the JSON from env:
+      # rather than an expression in the payload.
+      - name: "Build the message"
+        id: message
+        if: steps.slack.outputs.configured == 'true'
+        env:
+          CHANNEL: ${{ vars.SLACK_CHANNEL_ID }}
+          REASON: ${{ needs.build.outputs.degraded_reason }}
+          # yamllint disable-line rule:line-length
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          text="⚠️ GitHub statistics coverage is degraded: $REASON."
+          text+=" Run: $RUN_URL"
+          # jq -c writes one line, escaping any newline in the strings.
+          jq -cn --arg channel "$CHANNEL" --arg text "$text" \
+            '"payload=" + ({channel: $channel, text: $text} | tojson)' -r \
+            >> "$GITHUB_OUTPUT"
+      - name: "Notify Slack"
+        if: steps.slack.outputs.configured == 'true'
+        # yamllint disable-line rule:line-length
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa  # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload: ${{ steps.message.outputs.payload }}

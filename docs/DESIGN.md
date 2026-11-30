@@ -1848,6 +1848,15 @@ Jobs:
    and the workflow page, posting to `vars.SLACK_CHANNEL_ID` with
    `secrets.SLACK_BOT_TOKEN`. Without both it warns and skips, so a fork
    without Slack does not fail twice.
+4. **notify-degraded** (`needs: [build]`,
+   `if: always() && needs.build.outputs.degraded == 'true'`,
+   `environment: production`, `continue-on-error: true`,
+   `permissions: {}`): the same Slack check, then `jq` builds the
+   payload from `env:`, so the reason, which names repositories, never
+   reaches a script or the payload as an expression, and posts a
+   warning that names the reason and links the run to the same
+   channel. The build job exposes the action's `degraded`
+   and `degraded_reason` outputs for it.
 
 Coverage that stays degraded gets a second, non-failing notice, so a
 silent degradation (a revoked token producing `403`s on one

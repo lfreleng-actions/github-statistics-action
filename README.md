@@ -263,8 +263,8 @@ organisation, and the nearest one of a name wins:
 | `GHS_MEMBERS`               | Variable           | Feeds the `members` input                                                       |
 | `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                                   |
 | `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                                 |
-| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure notice                                         |
-| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure notice                                                  |
+| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices                  |
+| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices                           |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -275,7 +275,10 @@ the tool as `GITHUB_TOKEN`, so a `GHS_CONFIG` must leave each target's
 a `cache.directory` in `GHS_CONFIG` has no effect there. Without
 `GHS_STORE_KEY` the workflow neither restores nor saves the store and
 says so in a notice; each run then backfills from empty. Without both
-Slack settings the workflow sends no failure notice and warns instead.
+Slack settings the workflow sends no Slack notice and warns instead.
+When the run's `degraded` output is `true`, the `notify-degraded` job
+posts its `degraded_reason` to the same channel; that job never fails
+the workflow.
 
 The App token names the public repositories the scope resolves to,
 with read access alone and no organisation permission, so it cannot
