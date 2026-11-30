@@ -34,6 +34,9 @@
       <div>
         {% if view.chart %}
         {{ chart_image(view.chart) }}
+        {% if view.chart.svg %}
+        <p class="note">Download: <a href="{{ view.chart.href }}">PNG</a> · <a href="{{ view.chart.svg }}">SVG</a></p>
+        {% endif %}
         {% else %}
         <p class="missing">No chart for {{ view.label }}: run <code>github-statistics render</code>.</p>
         {% endif %}

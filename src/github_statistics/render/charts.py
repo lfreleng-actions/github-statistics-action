@@ -4,9 +4,9 @@
 
 One chart per enabled metric and per view in ``classes``, written as
 ``<out>/<owner>/img/<metric>-<class>.png`` with one derivative per
-width in ``render.derivatives``. Reads no store and no clock: the
-generation date comes from the ``now`` argument, so two renders on one
-day give identical files.
+width in ``render.derivatives``, and an SVG copy when ``render.svg``
+is on. Reads no store and no clock: the generation date comes from
+the ``now`` argument, so two renders on one day give identical files.
 """
 
 from __future__ import annotations
@@ -79,8 +79,9 @@ class TargetChart:
 
     @property
     def paths(self) -> tuple[Path, ...]:
-        """The master, then each derivative."""
-        return (self.chart.path, *self.derivatives)
+        """The master, then each derivative, then the SVG when one was written."""
+        svg = () if self.chart.svg is None else (self.chart.svg,)
+        return (self.chart.path, *self.derivatives, *svg)
 
 
 def _style(width: int, height: int) -> Style:
@@ -154,17 +155,12 @@ def render_target(
     Metrics run in a fixed order (pull requests, issues, workflows,
     workflow outcomes), each over the views in ``config.classes``. A
     metric off in ``config.metrics`` renders nothing; a view with no
-    events still renders. ``render.svg`` raises `ValueError` before any
-    file is written: the renderer draws PNG alone, and a partial output
-    must not pass for the one configured. So does a width in
-    ``render.derivatives`` outside ``1..render.width``, which would
-    otherwise fail after the first charts were written.
+    events still renders. With ``render.svg`` on, each chart is also
+    written as ``<metric>-<class>.svg`` beside its master. A width in
+    ``render.derivatives`` outside ``1..render.width`` raises
+    `ValueError` before any file is written, as it would otherwise fail
+    after the first charts were written.
     """
-    if config.render.svg:
-        raise ValueError(
-            "render.svg is not supported yet: the renderer writes PNG only;"
-            " turn render.svg off"
-        )
     style = _style(config.render.width, config.render.height)
     oversized = [
         width
@@ -206,7 +202,8 @@ def render_target(
                 back_on_tie=back,
             )
             stem = f"{metric.name}-{view}".replace("_", "-")
-            chart = render_chart(spec, images / f"{stem}.png", style=style)
+            svg = images / f"{stem}.svg" if config.render.svg else None
+            chart = render_chart(spec, images / f"{stem}.png", style=style, svg=svg)
             derivatives = write_derivatives(chart.path, config.render.derivatives)
             charts.append(
                 TargetChart(metric.name, view, spec, chart, tuple(derivatives))

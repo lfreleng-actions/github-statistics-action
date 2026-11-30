@@ -269,16 +269,7 @@ def test_target_page_tables_tabs_and_notes(tmp_path: Path) -> None:
     assert not any("checked" in a for a in boxes)
 
 
-@pytest.mark.parametrize(
-    "svg",
-    [
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(strict=True, reason="SVG is not linked yet"),
-        ),
-        False,
-    ],
-)
+@pytest.mark.parametrize("svg", [True, False])
 def test_svg_is_linked_beside_the_master_when_on(tmp_path: Path, svg: bool) -> None:
     _seed(tmp_path / "cache", "acme", "acme/a", "alice")
     _charts(tmp_path / "site", "acme")
@@ -291,7 +282,7 @@ def test_svg_is_linked_beside_the_master_when_on(tmp_path: Path, svg: bool) -> N
     links = [a["href"] for a in page.find("a")]
     assert ("img/issues-member.svg" in links) is svg
     assert links.count("img/issues-member.png") == (2 if svg else 1)
-    sources = [img["src"] or "" for img in page.find("img")]
+    sources = [tag["src"] or "" for tag in page.find("img")]
     assert not any(src.endswith(".svg") for src in sources)
     landing = (tmp_path / "site" / "index.html").read_text("utf-8")
     assert ".svg" not in landing

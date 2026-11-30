@@ -258,3 +258,4 @@ class RenderedChart:
     legend: tuple[str, ...]
     legend_box: Box
     peak_labels: tuple[PeakLabel, ...]
+    svg: Path | None = None

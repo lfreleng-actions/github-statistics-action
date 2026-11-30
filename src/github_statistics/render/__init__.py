@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The Linux Foundation
-"""The 2.5D chart renderer: plain data in, PNG files out, no network."""
+"""The 2.5D chart renderer: plain data in, PNG and SVG files out, no network."""
 
 from __future__ import annotations
 
