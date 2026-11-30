@@ -458,6 +458,31 @@ def test_scope_intervals() -> None:
         assert store.in_scope(_day(9)) == ["acme/a", "acme/b"]
 
 
+def test_trim_scope_moves_the_last_closed_end_earlier_only() -> None:
+    """A trim ends the last closed interval earlier, never later or before it starts."""
+    with _store() as store:
+        store.enter_scope("acme/a", _day(1))
+        store.leave_scope("acme/a", _day(3))
+        store.enter_scope("acme/a", _day(5))
+        store.leave_scope("acme/a", _day(9))
+        store.enter_scope("acme/b", _day(1))
+
+        store.trim_scope("acme/a", _day(10))
+        store.trim_scope("acme/a", _day(7))
+        store.trim_scope("acme/b", _day(2))
+        assert store.scope_intervals("acme/a") == [
+            (_day(1), _day(3)),
+            (_day(5), _day(7)),
+        ]
+        assert store.scope_intervals("acme/b") == [(_day(1), None)]
+
+        store.trim_scope("acme/a", _day(4))
+        assert store.scope_intervals("acme/a") == [
+            (_day(1), _day(3)),
+            (_day(5), _day(5)),
+        ]
+
+
 def test_write_rolls_back_on_an_exception() -> None:
     """An exception inside a write leaves the previous state."""
     with _store() as store:

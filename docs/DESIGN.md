@@ -506,10 +506,30 @@ date if later, so its backfilled history counts; a later change carries
 the date of the run that saw it, so a
 repository that leaves the scope (archived, excluded) drops out of the
 counts from that day without losing its history, and one that returns
-enters again from that day. The run purges a repository dropped as
-`not public` or `not found` instead. It also purges, as
-`left incomplete`, every stored repository out of scope whose history
-is incomplete, whether it left on this run or an earlier one: an
+enters again from that day.
+
+A departure then closes the repository's interval at the end of its
+last read, not at the run that noticed it. The last run to read a
+repository covers it through the day before that run, and the run that
+sees it leave comes a day or more later, so the days between are in
+scope yet no run reads them. Before grading a stored repository out of
+scope, whether it left on this run or an earlier one, the run takes
+the unbroken run of days ending the day before its last interval
+closed on which some enabled metric is not complete, graded as below
+whatever the requested window. When that run follows a read day of the
+interval and spans no more than 7 days (a fixed bound, not a setting),
+the interval closes at its first day, so those days leave the scope; a
+longer run, or one with no read day before it, leaves the interval
+unchanged. A read day is complete for every enabled metric; a day
+before the runs horizon counts for a run metric when the
+repository's own coverage of it reaches that day. Dropping up to
+a week that no token could read once the repository left is a smaller
+error than a partial day for the whole owner, or than purging the
+repository's history. A trim never moves the interval's end later.
+
+The run purges a repository dropped as `not public` or `not found`
+instead. It also purges, as `left incomplete`, every stored repository
+out of scope whose history is still incomplete after that trim: an
 enabled metric misses some day of the requested window on which the
 scope held it, by the rule §7.3 grades by, with days before the runs
 horizon counting for no run metric. The run grades every such

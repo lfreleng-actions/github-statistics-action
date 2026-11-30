@@ -236,6 +236,23 @@ class Store(AggregateStore):
                 (text, repo),
             )
 
+    def trim_scope(self, repo: str, day: date) -> None:
+        """End the last interval of ``repo`` at ``day`` if closed and later.
+
+        ``day`` itself is out, as with `leave_scope`. The end only moves
+        earlier, and never before the interval's start; an open last
+        interval stays as it is.
+        """
+        text = codec.day(day)
+        with self._transaction() as connection:
+            connection.execute(
+                "UPDATE scope SET to_day = max(from_day, ?) WHERE repo = ?"
+                " AND to_day IS NOT NULL AND to_day > ?"
+                " AND from_day = (SELECT MAX(from_day) FROM scope AS latest"
+                " WHERE latest.repo = scope.repo)",
+                (text, repo, text),
+            )
+
     def in_scope(self, day: date) -> list[str]:
         """The repositories in scope on ``day``, sorted."""
         text = codec.day(day)
