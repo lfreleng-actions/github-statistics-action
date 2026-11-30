@@ -72,6 +72,8 @@ class _Fakes:
         self.recent_spend = 0
         self.stop: str | None = None
         self.backfilled = 1
+        self.cleared: set[str] = set()
+        self.outage: str | None = None
         self.window_starts: list[Any] = []
         run = _run()
         fakes = self
@@ -147,11 +149,24 @@ class _Fakes:
     async def enrich_jobs(self, _t: Any, _s: Any, repos: Iterable[str]) -> Any:
         self.calls.append(("enrich_jobs", *repos))
 
-    async def sweep_runs(self, _t: Any, _s: Any, owner: str, repo: str, **_kw: Any):
+    async def sweep_runs(self, _t: Any, store: Any, owner: str, repo: str, **_kw: Any):
+        """Clear a re-run's job count in ``cleared``; fail in ``outage`` after."""
+        from github_statistics.client import TransportError
         from github_statistics.collect import SweepResult
+        from github_statistics.store import Run
 
-        self.calls.append(("sweep", f"{owner}/{repo}"))
-        return SweepResult(f"{owner}/{repo}", 0, 0, True, self.stop != "sweep")
+        key = f"{owner}/{repo}"
+        self.calls.append(("sweep", key))
+        if key in self.cleared:
+            run_id = len(self.calls)
+            rerun = Run(
+                run_id, f"WFR_{run_id}", key, ".github/workflows/ci.yaml", "push",
+                "completed", "success", NOW - timedelta(days=3), "alice", "User", 2,
+            )  # fmt: skip
+            store.upsert_runs([rerun])
+        if key == self.outage:
+            raise TransportError(f"GET /repos/{key}/actions/runs: timed out")
+        return SweepResult(key, 0, 0, True, self.stop != "sweep")
 
 
 async def _collect(store: Any, config: Any = None, **kwargs: Any) -> Any:
@@ -178,8 +193,9 @@ def _watermark(store: Any, key: str) -> None:
     store.set_sync_state(SyncState(key, "items", watermark=NOW, oldest=NOW))
 
 
+@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_runs_the_steps_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Scope, members, items, runs, enrichment, backfill, job counts, sweep."""
+    """Scope, members, items, runs, enrichment, backfill, sweep, job counts."""
     store = _store()
     _watermark(store, "acme/a")
     fakes = _Fakes(monkeypatch, _scope("a", "b"))
@@ -199,10 +215,64 @@ async def test_runs_the_steps_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
         ("enrich_jobs", "acme/a", "acme/b"),
         ("runs.backfill", "acme/a"),
         ("runs.backfill", "acme/b"),
-        ("enrich_jobs", "acme/a", "acme/b"),
         ("sweep", "acme/a"),
         ("sweep", "acme/b"),
+        ("enrich_jobs", "acme/a", "acme/b"),
     ]
+
+
+@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
+async def test_a_run_the_sweep_clears_is_counted_in_the_same_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job counts after the sweep take the repositories it cleared."""
+    store = _store()
+    _watermark(store, "acme/a")
+    _watermark(store, "acme/b")
+    fakes = _Fakes(monkeypatch, _scope("a", "b"))
+    fakes.backfilled = 0
+    fakes.cleared = {"acme/b"}
+
+    await _collect(store)
+
+    assert fakes.calls[-3:] == [
+        ("sweep", "acme/a"),
+        ("sweep", "acme/b"),
+        ("enrich_jobs", "acme/b"),
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
+async def test_a_sweep_an_outage_cuts_short_still_counts_what_it_cleared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sweep that cleared a count before failing has it counted all the same."""
+    store = _store()
+    _watermark(store, "acme/a")
+    fakes = _Fakes(monkeypatch, _scope("a"))
+    fakes.backfilled = 0
+    fakes.cleared = {"acme/a"}
+    fakes.outage = "acme/a"
+
+    await _collect(store)
+
+    assert fakes.calls[-2:] == [("sweep", "acme/a"), ("enrich_jobs", "acme/a")]
+
+
+async def test_a_sweep_that_clears_nothing_adds_no_job_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With nothing backfilled or cleared, the job counts run once."""
+    store = _store()
+    _watermark(store, "acme/a")
+    fakes = _Fakes(monkeypatch, _scope("a"))
+    fakes.backfilled = 0
+
+    await _collect(store)
+
+    names = [call[0] for call in fakes.calls]
+    assert names.count("enrich_jobs") == 1
+    assert names[-1] == "sweep"
 
 
 async def test_a_cold_store_lists_every_item_before_reading_runs(
@@ -305,6 +375,7 @@ async def test_a_warm_run_enriches_once(monkeypatch: pytest.MonkeyPatch) -> None
     assert names.count("enrich_jobs") == 1
 
 
+@pytest.mark.xfail(strict=True, reason="the sweep runs after the job counts")
 async def test_a_budget_spent_in_backfill_still_enriches_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -325,8 +396,8 @@ async def test_a_budget_spent_in_backfill_still_enriches_it(
         ("enrich_items", "acme/a"),
         ("enrich_jobs", "acme/a"),
         ("runs.backfill", "acme/a"),
-        ("enrich_jobs", "acme/a"),
         ("sweep", "acme/a"),
+        ("enrich_jobs", "acme/a"),
     ]
 
 
