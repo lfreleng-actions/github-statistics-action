@@ -4,7 +4,9 @@
 
 `Steps` runs each step's work, ends a step cleanly on a spent budget
 or an outage, and records the first step the budget ran out in, the
-unreadable repositories and the stalled ones. `each` runs one step's
+unreadable repositories, the stalled ones, the reads that ended
+cleanly and, per enrichment kind, those its latest pass left
+unfinished or met an outage in. `each` runs one step's
 work for many repositories at once and keeps what finished.
 
 Progress goes to the log at INFO: a line when each step starts and
@@ -34,7 +36,9 @@ from github_statistics.client import (
 )
 
 from .common import SERVER_ERROR, run_concurrently, stop_cause
+from .enrich_items import EnrichResult
 from .items import ItemSyncResult
+from .jobs import JobsResult
 from .runs import _RunSync
 from .sweep import SweepResult
 
@@ -52,6 +56,9 @@ class Steps:
         self.exhausted: str | None = None
         self.unreadable: dict[str, str] = {}
         self.stalled: set[str] = set()
+        self.read: dict[str, set[str]] = {}
+        self.outage: str | None = None
+        self._enrichment: dict[str, dict[str, str | None]] = {}
         self._step = ""
         self._read = False
         self._phased = False
@@ -111,9 +118,10 @@ class Steps:
         A spent budget or an outage, a request that outlasted its retries
         or a REST or GraphQL ``5xx``, ends that work, never the run;
         ``AuthError``, any other HTTP status error and any other
-        ``GraphQLError``, such as a refused query, propagate.
+        ``GraphQLError``, such as a refused query, propagate. ``outage``
+        then names the outage that ended ``step``, or is ``None``.
         """
-        self._step, self._read = step, False
+        self._step, self._read, self.outage = step, False, None
         log.info("starting the %s step; %s", step, self._spent())
         try:
             value: T | None = await work
@@ -123,17 +131,17 @@ class Steps:
             value = None
         except TransportError as exc:
             log.warning("%s step ended: %s", step, exc)
-            value = None
+            value, self.outage = None, str(exc)
         except GraphQLError as exc:
             if exc.status is None or exc.status < SERVER_ERROR:
                 raise
             log.warning("%s step ended: %s", step, exc)
-            value = None
+            value, self.outage = None, str(exc)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code < SERVER_ERROR:
                 raise
             log.warning("%s step ended: %s", step, exc)
-            value = None
+            value, self.outage = None, str(exc)
         budget = self.transport.budget
         if budget is not None and (budget.rest_exhausted or budget.graphql_exhausted):
             self.stop(step)
@@ -181,16 +189,19 @@ class Steps:
             self.exhausted = step
 
     def items(self, step: str, results: Mapping[str, ItemSyncResult] | None) -> None:
-        """Record an item sync's unreadable repositories and budget stops.
+        """Record an item sync's unreadable repositories, budget stops and reads.
 
         A listing neither drained nor unreadable was stopped by a spent
         budget or a rate limit, which the budget counters may not show.
+        A drained one is a clean read of the repository's items.
         """
         for key, result in (results or {}).items():
             if result.unreadable is not None:
                 self.unreadable[key] = f"items: HTTP {result.unreadable}"
             elif not result.drained:
                 self.stop(step)
+            else:
+                self.read.setdefault(key, set()).add("items")
 
     def phases(
         self, step: str, syncs: Iterable[_RunSync], finished: Iterable[bool | None]
@@ -198,7 +209,8 @@ class Steps:
         """Record a budget stop of run phases that ended early and readable.
 
         A phase cancelled when its step ended, ``None``, records nothing.
-        Each other phase logs the runs and pages it added, joined to
+        A finished phase that left its repository readable is a clean
+        read of its runs. Each other phase logs the runs and pages it added, joined to
         the items its repository listed in ``step``. A repository whose
         phase did not finish reads no further runs, so its other held
         item lines follow, and then the rest of ``step``'s.
@@ -215,6 +227,8 @@ class Steps:
                 self._release(key=sync.key)
             if done is False and sync.result().unreadable is None:
                 self.stop(step)
+            if done is True and sync.result().unreadable is None:
+                self.read.setdefault(sync.key, set()).add("runs")
         self._release(step=step)
 
     def mid_sync(self, keys: Sequence[str]) -> None:
@@ -229,13 +243,71 @@ class Steps:
                 ", ".join(keys),
             )
 
-    def failed(self, what: str, keys: Iterable[str]) -> None:
-        """Record each repository in ``keys`` as unreadable for ``what``.
+    def enriched(
+        self,
+        what: str,
+        result: EnrichResult | JobsResult | None,
+        needing: Iterable[tuple[str, str]],
+        wanted: Iterable[str],
+        outage: str | None = None,
+    ) -> None:
+        """Record what one ``what`` pass over the repositories ``wanted`` left.
 
-        ``keys`` holds a repository once per record of it that failed.
+        ``needing`` pairs a repository with each node id still needing
+        ``what`` once the pass ended. The pass replaces what an earlier
+        ``what`` pass recorded for ``wanted``, so one that reads every id
+        clears it, and a new failure replaces an older one. An earlier
+        failure stands while its repository still holds an id in
+        ``needing``, since those ids are not yet read. A repository
+        holding an id that failed alone is unreadable; one holding an id
+        that failed or was not reached is unsettled. A pass that ended
+        early, ``None``, leaves every repository in ``needing``
+        unreadable when an ``outage`` ended it, and unsettled when the
+        budget did.
         """
-        for key, count in Counter(keys).items():
-            self.unreadable.setdefault(key, f"{what}: {count} failed")
+        record = self._enrichment.setdefault(what, {})
+        earlier = {key: record.pop(key, None) for key in wanted}
+        if result is None:
+            why = None if outage is None else f"{what}: {outage}"
+            for repo, _ in needing:
+                record.setdefault(repo, why)
+        else:
+            failed = set(result.failed)
+            left = failed | set(result.remaining)
+            for repo, node in needing:
+                if node in left:
+                    record.setdefault(repo, None)
+            for repo, count in Counter(r for r, n in needing if n in failed).items():
+                record[repo] = f"{what}: {count} failed"
+        pending = {repo for repo, _ in needing}
+        for key, why in earlier.items():
+            if why is not None and key in pending and record.get(key) is None:
+                record[key] = why
+
+    def lost(self) -> dict[str, str]:
+        """Every unreadable repository and why, enrichment's included, sorted."""
+        found = dict(self.unreadable)
+        for record in self._enrichment.values():
+            for key, why in record.items():
+                if why is not None:
+                    found.setdefault(key, why)
+        return dict(sorted(found.items()))
+
+    def settled(self, keys: Iterable[str], reads: set[str]) -> list[str]:
+        """Each of ``keys`` that read all of ``reads`` cleanly and is not unsettled."""
+        unsettled = {
+            key.lower()
+            for record in self._enrichment.values()
+            for key, why in record.items()
+            if why is None
+        }
+        return [
+            key
+            for key in keys
+            if reads
+            and reads <= self.read.get(key, set())
+            and key.lower() not in unsettled
+        ]
 
     def runs(self, key: str, unreadable: int | None, stalled: bool) -> None:
         """Record a run read's unreadable status and stall."""

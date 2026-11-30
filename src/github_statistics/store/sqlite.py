@@ -4,13 +4,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from . import codec
 from .aggregates import AggregateStore
 from .base import assignments, marks
-from .models import DayRange, Item, Member, Run, SyncState
+from .models import DayRange, Item, Member, Run, RunLogEntry, SyncState
 from .schema import REPOSITORY_TABLES, TABLES
 
 _UPSERT_SYNC = (
@@ -280,13 +281,85 @@ class Store(AggregateStore):
         rows = self._connection.execute(f"{union} ORDER BY repo")
         return [row[0] for row in rows]
 
+    # Run log
+
+    def log_run(self, entry: RunLogEntry, keep: int) -> None:
+        """Append ``entry`` to the run log, keeping only the newest ``keep`` runs."""
+        with self._transaction() as connection:
+            connection.execute(
+                "INSERT INTO run_log (run_at, unreadable, unfinished, partial_days)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    codec.timestamp(entry.run_at),
+                    json.dumps(list(entry.unreadable)),
+                    json.dumps(list(entry.unfinished)),
+                    json.dumps([codec.day(day) for day in entry.partial_days]),
+                ),
+            )
+            connection.execute(
+                "DELETE FROM run_log WHERE id NOT IN"
+                " (SELECT id FROM run_log ORDER BY id DESC LIMIT ?)",
+                (keep,),
+            )
+
+    def run_log(self) -> list[RunLogEntry]:
+        """The logged runs, newest first."""
+        rows = self._connection.execute("SELECT * FROM run_log ORDER BY id DESC")
+        return [
+            RunLogEntry(
+                run_at=datetime.fromisoformat(row["run_at"]),
+                unreadable=tuple(json.loads(row["unreadable"])),
+                unfinished=tuple(json.loads(row["unfinished"])),
+                partial_days=tuple(
+                    codec.parse_day(day) for day in json.loads(row["partial_days"])
+                ),
+            )
+            for row in rows
+        ]
+
+    def logged_repositories(self) -> list[str]:
+        """Every repository key the run log names, in any run, sorted.
+
+        An owner logged unreadable because its scope read failed is no
+        repository key, so it is left out.
+        """
+        rows = self._connection.execute(
+            "SELECT value FROM ("
+            "SELECT value FROM run_log, json_each(run_log.unreadable)"
+            " UNION SELECT value FROM run_log, json_each(run_log.unfinished)"
+            ") WHERE instr(value, '/') > 0 ORDER BY 1"
+        )
+        return [row[0] for row in rows]
+
     # Privacy and housekeeping
 
     def purge_repository(self, repo: str) -> None:
-        """Delete every row for ``repo`` from every table (design §5)."""
+        """Delete every row for ``repo`` from every table (design §5).
+
+        The run log keeps its runs but no longer names ``repo``, in any
+        spelling, as names compare without case.
+        """
         with self._transaction() as connection:
             for table in REPOSITORY_TABLES:
                 connection.execute(f"DELETE FROM {table} WHERE repo = ?", (repo,))
+            logged = connection.execute(
+                "SELECT id, unreadable, unfinished FROM run_log"
+            ).fetchall()
+            for row in logged:
+                unreadable, unfinished = (
+                    json.dumps(
+                        [
+                            key
+                            for key in json.loads(row[column])
+                            if key.lower() != repo.lower()
+                        ]
+                    )
+                    for column in ("unreadable", "unfinished")
+                )
+                connection.execute(
+                    "UPDATE run_log SET unreadable = ?, unfinished = ? WHERE id = ?",
+                    (unreadable, unfinished, row["id"]),
+                )
 
     def prune(self, before_day: date) -> dict[str, int]:
         """Drop history that ended before ``before_day``; return rows deleted per table.

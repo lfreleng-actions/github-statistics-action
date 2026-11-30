@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Coroutine, Iterable
 from datetime import UTC, datetime
 from typing import Any, TypeVar
@@ -37,6 +38,28 @@ def scope_keys(store: Store, scope: ResolvedScope, now: datetime) -> list[str]:
             f"{scope.owner}/{repository.name}" for repository in scope.repositories
         )
     ]
+
+
+def known_keys(store: Store) -> list[str]:
+    """Each repository key the store holds or its run log names, once.
+
+    The run log can name a repository no other table holds, such as an
+    unresolved include, so the scope reads it again and purges it when
+    it turned private. The stored spelling wins over a logged one.
+    """
+    logged = [*store.logged_repositories(), *store.stored_repositories()]
+    return list({key.lower(): key for key in logged}.values())
+
+
+def scope_only(scope: ResolvedScope, keys: Iterable[str]) -> ResolvedScope:
+    """``scope`` with only the repositories whose key is among ``keys``."""
+    wanted = {key.lower() for key in keys}
+    repositories = tuple(
+        repository
+        for repository in scope.repositories
+        if f"{scope.owner}/{repository.name}".lower() in wanted
+    )
+    return dataclasses.replace(scope, repositories=repositories)
 
 
 async def run_concurrently(syncs: Iterable[Coroutine[Any, Any, T]]) -> list[T]:

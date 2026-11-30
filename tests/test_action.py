@@ -45,6 +45,8 @@ OUTPUTS = {
     "gap_days",
     "requests_used",
     "unclassified_bots",
+    "degraded",
+    "degraded_reason",
     "repositories",
     "repository_count",
 }

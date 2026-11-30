@@ -662,7 +662,7 @@ def test_a_version_1_store_migrates_keeping_every_row(tmp_path: Path) -> None:
     connection.close()
 
     with Store(path) as store:
-        assert (store.schema_version(), SCHEMA_VERSION) == (3, 3)
+        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
         assert 0 not in before.values()
         assert store.counts() == {**before, "sync_state": before["sync_state"] + 1}
         state = store.sync_state("acme/a", "issues")
@@ -694,10 +694,73 @@ def test_a_version_2_store_gains_the_cursor_keeping_every_row(
     connection.close()
 
     with Store(path) as store:
-        assert (store.schema_version(), SCHEMA_VERSION) == (3, 3)
+        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
         assert 0 not in before.values()
         assert store.counts() == before
         assert store.sync_state("acme/a", "items") == marked
+
+
+def test_a_version_3_store_gains_an_empty_run_log(tmp_path: Path) -> None:
+    """A version-3 store gains the run log in place, every row kept."""
+    from github_statistics.store import SCHEMA_VERSION, Store
+
+    path = tmp_path / "stats.sqlite"
+    with Store(path) as store:
+        _fill(store, "acme/a", 1)
+        before = store.counts()
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TABLE run_log")
+    connection.execute("PRAGMA user_version = 3")
+    connection.commit()
+    connection.close()
+
+    with Store(path) as store:
+        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
+        assert store.counts() == before
+        assert store.run_log() == []
+
+
+def test_run_log_keeps_the_newest_runs() -> None:
+    """The run log reads newest first and keeps only the newest ``keep`` runs."""
+    from github_statistics.store import RunLogEntry
+
+    with _store() as store:
+        for day in (1, 2, 3):
+            entry = RunLogEntry(_at(day), ("acme/a",), ("acme/b",), (_day(day),))
+            store.log_run(entry, keep=2)
+
+        assert store.run_log() == [
+            RunLogEntry(_at(3), ("acme/a",), ("acme/b",), (_day(3),)),
+            RunLogEntry(_at(2), ("acme/a",), ("acme/b",), (_day(2),)),
+        ]
+
+
+def test_purge_repository_drops_it_from_the_run_log() -> None:
+    """A purged repository is named in no logged run; the runs stay."""
+    from github_statistics.store import RunLogEntry
+
+    with _store() as store:
+        store.log_run(
+            RunLogEntry(_at(1), ("acme/a", "acme/b"), ("acme/a",), (_day(1),)), keep=14
+        )
+
+        store.purge_repository("acme/a")
+
+        assert store.run_log() == [RunLogEntry(_at(1), ("acme/b",), (), (_day(1),))]
+
+
+def test_purge_repository_drops_every_spelling_from_the_run_log() -> None:
+    """Names compare without case, so a purge drops each spelling the log holds."""
+    from github_statistics.store import RunLogEntry
+
+    with _store() as store:
+        store.log_run(RunLogEntry(_at(1), ("Acme/A", "acme/b"), ("ACME/a",)), keep=14)
+        assert store.logged_repositories() == ["ACME/a", "Acme/A", "acme/b"]
+
+        store.purge_repository("acme/a")
+
+        assert store.run_log() == [RunLogEntry(_at(1), ("acme/b",))]
+        assert store.logged_repositories() == ["acme/b"]
 
 
 def test_purge_repository_drops_a_stored_cursor() -> None:
@@ -718,7 +781,7 @@ def test_unfinished_names_marked_repositories_in_scope(tmp_path: Path) -> None:
     from github_statistics.store import Store, SyncState
 
     with Store(tmp_path / "stats.sqlite") as store:
-        assert store.schema_version() == 3
+        assert store.schema_version() == 4
         for repo in ("acme/a", "acme/b", "acme/c"):
             store.enter_scope(repo, _day(3))
             store.set_sync_state(SyncState(repo, "items", unfinished=repo != "acme/c"))

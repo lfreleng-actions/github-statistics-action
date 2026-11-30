@@ -27,7 +27,7 @@ from github_statistics.client import (
     Transport,
 )
 from github_statistics.collect import runs_horizon
-from github_statistics.collect.run import window_coverage
+from github_statistics.collect.coverage import window_coverage
 from github_statistics.config import (
     Config,
     ConfigError,

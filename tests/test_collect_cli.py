@@ -159,12 +159,60 @@ def test_writes_the_outputs_and_job_summary(
         "requests_used=7",
         "coverage_complete=false",
         "gap_days=1",
+        "degraded=false",
+        "degraded_reason=",
     ]
     text = summary.read_text(encoding="utf-8")
     assert "### Collection" in text
     assert "| acme | issues | 2 | 1 | 0 |" in text
     assert "| acme | 7 | 2 | 1 | no | 1 | 1 |" in text
     assert "| acme/a | items mid-sync; figures may mix two reads |" in text
+
+
+def test_reports_degraded_coverage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The outputs name up to five of a trigger's repositories; the summary all."""
+    from github_statistics.collect.degraded import Degradation, Trigger
+
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    names = tuple(f"acme/r{index}" for index in range(7))
+    trigger = Trigger("unreadable", 2, names)
+    _stub(monkeypatch, _result(degradation=Degradation((trigger,))))
+
+    result = _invoke(tmp_path)
+
+    assert result.exit_code == 0, result.output
+    lines = output.read_text(encoding="utf-8").splitlines()
+    assert "degraded=true" in lines
+    assert (
+        "degraded_reason=acme: unreadable on 2 consecutive runs:"
+        " acme/r0, acme/r1, acme/r2, acme/r3, acme/r4 and 2 more"
+    ) in lines
+    text = summary.read_text(encoding="utf-8")
+    assert "### Degraded" in text
+    assert f"| acme | unreadable on 2 consecutive runs | {', '.join(names)} |" in text
+
+
+def test_a_long_degraded_reason_is_cut_to_500_characters() -> None:
+    """The reason stays one line of at most 500 characters, marked when cut."""
+    from github_statistics.cli.collect import degraded_reason
+    from github_statistics.collect.degraded import Degradation, Trigger
+
+    trigger = Trigger("unreadable", 2, ("acme/" + "x" * 90,) * 5)
+    results = [
+        _result(owner=f"owner{index}", degradation=Degradation((trigger,)))
+        for index in range(3)
+    ]
+
+    reason = degraded_reason(results)
+
+    assert len(reason) == 500
+    assert reason.endswith("…")
+    assert "\n" not in reason
 
 
 def test_a_rate_limited_seed_reports_a_spent_scope(

@@ -119,6 +119,7 @@ class _Fakes:
 
     async def resolve_scope(self, transport: Any, _target: Any, **_kw: Any) -> Any:
         self.calls.append(("scope",))
+        self.known = list(_kw.get("known", ()))
         return self.scope
 
     async def sync_members(self, _t: Any, _s: Any, orgs: Iterable[str], **_kw: Any):
@@ -641,6 +642,381 @@ async def test_reports_window_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     assert result.gap_days == 0
     assert result.coverage_complete
+
+
+async def test_a_repository_unreadable_on_two_runs_degrades_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each call logs its run; the second unreadable read in a row fires."""
+    from github_statistics.collect.degraded import Trigger
+
+    store = _store()
+    _watermark(store, "acme/a")
+    _Fakes(monkeypatch, _scope("a"), items=404)
+
+    first = await _collect(store)
+    second = await _collect(store)
+
+    assert not first.degradation.degraded
+    assert second.degradation.triggers == (Trigger("unreadable", 2, ("acme/a",)),)
+    assert [entry.unreadable for entry in store.run_log()] == [("acme/a",)] * 2
+
+
+async def test_a_budget_stop_keeps_the_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A repository whose read the budget stops stays logged unreadable."""
+    from github_statistics.collect.degraded import Trigger
+    from github_statistics.store import RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    fakes = _Fakes(monkeypatch, _scope("a"))
+    fakes.stop = "items"
+
+    result = await _collect(store, _config(workflows=False))
+
+    assert store.run_log()[0].unreadable == ("acme/a",)
+    assert result.degradation.triggers == (Trigger("unreadable", 2, ("acme/a",)),)
+
+
+async def test_a_clean_read_ends_the_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every enabled read finishing clears a repository the last run logged."""
+    from github_statistics.store import RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    fakes = _Fakes(monkeypatch, _scope("a"))
+    fakes.stop = "runs"
+
+    stopped = await _collect(store)
+    fakes.stop = None
+    cleared = await _collect(store)
+
+    assert stopped.degradation.degraded
+    assert store.run_log()[0].unreadable == ()
+    assert not cleared.degradation.degraded
+
+
+async def test_an_enrichment_the_budget_stops_keeps_the_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drained listings do not clear a repository whose items still need enriching."""
+    from github_statistics.client import BudgetExhaustedError
+    from github_statistics.collect.degraded import Trigger
+    from github_statistics.store import Item, RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    item = Item(
+        "acme/a", 1, "I_1", "issue", NOW, None, None, "alice", "User", updated_at=NOW
+    )
+    store.upsert_items([item])
+    _Fakes(monkeypatch, _scope("a"))
+
+    async def spent(*_args: Any, **_kw: Any) -> Any:
+        raise BudgetExhaustedError("no GraphQL points left")
+
+    monkeypatch.setattr(_run(), "enrich_items", spent)
+
+    result = await _collect(store, _config(workflows=False))
+
+    assert store.run_log()[0].unreadable == ("acme/a",)
+    assert result.degradation.triggers == (Trigger("unreadable", 2, ("acme/a",)),)
+
+
+async def test_job_counts_left_unread_keep_the_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run whose job count was not reached keeps its repository's streak."""
+    from github_statistics.collect.jobs import JobsResult
+    from github_statistics.store import Run, RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    run = Run(
+        1, "WFR_1", "acme/a", ".github/workflows/ci.yaml", "push", "completed",
+        "success", NOW, "alice", "User", 1,
+    )  # fmt: skip
+    store.upsert_runs([run])
+    _Fakes(monkeypatch, _scope("a"))
+
+    async def unread(*_args: Any, **_kw: Any) -> Any:
+        return JobsResult(runs=0, remaining=("WFR_1",))
+
+    monkeypatch.setattr(_run(), "enrich_jobs", unread)
+
+    await _collect(store)
+
+    assert store.run_log()[0].unreadable == ("acme/a",)
+
+
+@pytest.mark.parametrize("outage", [True, False])
+async def test_an_enrichment_outage_starts_an_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch, outage: bool
+) -> None:
+    """An outage leaves items to enrich unreadable; a budget stop does not."""
+    from github_statistics.client import BudgetExhaustedError, TransportError
+    from github_statistics.store import Item
+
+    store = _store()
+    _watermark(store, "acme/a")
+    item = Item(
+        "acme/a", 1, "I_1", "issue", NOW, None, None, "alice", "User", updated_at=NOW
+    )
+    store.upsert_items([item])
+    _Fakes(monkeypatch, _scope("a"))
+
+    async def ended(*_args: Any, **_kw: Any) -> Any:
+        if outage:
+            raise TransportError("POST /graphql: timed out")
+        raise BudgetExhaustedError("no GraphQL points left")
+
+    monkeypatch.setattr(_run(), "enrich_items", ended)
+
+    result = await _collect(store, _config(workflows=False))
+
+    expected = ("acme/a",) if outage else ()
+    assert store.run_log()[0].unreadable == expected
+    assert bool(result.unreadable) is outage
+
+
+async def test_a_later_job_count_pass_settles_its_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Job counts the second pass reads clear what the first pass left."""
+    from github_statistics.collect.jobs import JobsResult
+    from github_statistics.store import Run, RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    run = Run(
+        1, "WFR_1", "acme/a", ".github/workflows/ci.yaml", "push", "completed",
+        "success", NOW, "alice", "User", 1,
+    )  # fmt: skip
+    store.upsert_runs([run])
+    _Fakes(monkeypatch, _scope("a"))
+    passes: list[tuple[str, ...]] = []
+
+    async def counts(_t: Any, _s: Any, repos: Iterable[str]) -> Any:
+        passes.append(tuple(repos))
+        if len(passes) == 1:
+            return JobsResult(runs=0, remaining=("WFR_1",))
+        return JobsResult(runs=1)
+
+    monkeypatch.setattr(_run(), "enrich_jobs", counts)
+
+    await _collect(store)
+
+    assert passes == [("acme/a",), ("acme/a",)]
+    assert store.run_log()[0].unreadable == ()
+
+
+@pytest.mark.parametrize("read", [False, True])
+async def test_a_failed_job_count_stands_until_a_later_pass_reads_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, read: bool
+) -> None:
+    """A second pass the budget stops keeps the first pass's failure."""
+    from typer.testing import CliRunner
+
+    import github_statistics.cli.collect as command
+    from github_statistics.cli import app
+    from github_statistics.collect.degraded import Trigger
+    from github_statistics.collect.jobs import JobsResult
+    from github_statistics.store import Run, RunLogEntry
+
+    store = _store()
+    _watermark(store, "acme/a")
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    run = Run(
+        1, "WFR_1", "acme/a", ".github/workflows/ci.yaml", "push", "completed",
+        "success", NOW, "alice", "User", 1,
+    )  # fmt: skip
+    store.upsert_runs([run])
+    fakes = _Fakes(monkeypatch, _scope("a"))
+    passes: list[tuple[str, ...]] = []
+
+    async def counts(_t: Any, _s: Any, repos: Iterable[str]) -> Any:
+        passes.append(tuple(repos))
+        if len(passes) == 1:
+            return JobsResult(runs=0, failed=("WFR_1",))
+        if read:
+            store.set_job_counts({1: 2})
+            return JobsResult(runs=1)
+        return JobsResult(runs=0, remaining=("WFR_1",))
+
+    monkeypatch.setattr(_run(), "enrich_jobs", counts)
+
+    result = await _collect(store)
+
+    assert passes == [("acme/a",), ("acme/a",)]
+    assert ("runs.backfill", "acme/a") in fakes.calls
+    if read:
+        assert result.unreadable == {}
+        assert store.run_log()[0].unreadable == ()
+        return
+    assert result.unreadable == {"acme/a": "job counts: 1 failed"}
+    assert store.run_log()[0].unreadable == ("acme/a",)
+    assert result.degradation.triggers == (Trigger("unreadable", 2, ("acme/a",)),)
+
+    async def done(*_args: Any, **_kw: Any) -> Any:
+        return result
+
+    monkeypatch.setattr(command, "collect", done)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    for name in ("GHS_CONFIG", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(name, raising=False)
+    with respx.mock:
+        respx.get(f"{API}/rate_limit").respond(404, json={})
+        strict = await asyncio.to_thread(
+            CliRunner().invoke,
+            app,
+            ["collect", "--repo", "acme/a", "--cache-dir", str(tmp_path), "--strict"],
+        )
+    assert strict.exit_code == 2, strict.output
+
+
+def _scope_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every scope read outlast its retries."""
+    from github_statistics.client import TransportError
+
+    async def down(*_args: Any, **_kw: Any) -> Any:
+        raise TransportError("GET /orgs/acme: timed out")
+
+    monkeypatch.setattr(_run(), "resolve_scope", down)
+
+
+async def test_a_scope_outage_keeps_the_unreadable_streak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed scope read logs the owner and keeps what was unreadable."""
+    from github_statistics.collect.degraded import Trigger
+    from github_statistics.store import RunLogEntry
+
+    store = _store()
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    _Fakes(monkeypatch, _scope("a"))
+    _scope_down(monkeypatch)
+
+    result = await _collect(store)
+
+    assert store.run_log()[0].unreadable == ("acme", "acme/a")
+    assert result.degradation.triggers == (Trigger("unreadable", 2, ("acme/a",)),)
+    assert store.logged_repositories() == ["acme/a"]
+
+
+async def test_scope_outages_on_an_empty_store_fire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With nothing stored, the owner itself is unreadable on each outage."""
+    from github_statistics.collect.degraded import Trigger
+
+    store = _store()
+    _Fakes(monkeypatch, _scope("a"))
+    _scope_down(monkeypatch)
+
+    await _collect(store)
+    result = await _collect(store)
+
+    assert result.degradation.triggers == (Trigger("unreadable", 2, ("acme",)),)
+    assert store.logged_repositories() == []
+
+
+async def test_a_spent_scope_budget_logs_no_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run the budget stops before the scope reads nothing, so logs nothing."""
+    from github_statistics.client import BudgetExhaustedError
+    from github_statistics.store import RunLogEntry
+
+    store = _store()
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/a",)), keep=14)
+    _Fakes(monkeypatch, _scope("a"))
+
+    async def spent(*_args: Any, **_kw: Any) -> Any:
+        raise BudgetExhaustedError("no REST budget left")
+
+    monkeypatch.setattr(_run(), "resolve_scope", spent)
+
+    result = await _collect(store)
+
+    assert len(store.run_log()) == 1
+    assert not result.degradation.degraded
+
+
+async def test_logs_only_the_recent_days_not_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of the window's gap days, only those among ``recent_days`` are logged."""
+    import dataclasses
+
+    from github_statistics.config.models import Degraded, Notify
+
+    store = _store()
+    _Fakes(monkeypatch, _scope("a"))
+    store.enter_scope("acme/a", date(2026, 1, 1))
+    middle = date(2026, 3, 8)
+    for metric in ("issues", "pull_requests"):
+        store.add_coverage("acme/a", metric, middle, middle)
+    config = dataclasses.replace(
+        _config(workflows=False), notify=Notify(Degraded(recent_days=2))
+    )
+
+    result = await _collect(store, config)
+
+    assert result.gap_days == 2
+    assert store.run_log()[0].partial_days == (YESTERDAY,)
+
+
+async def test_logs_no_day_before_the_runs_horizon_its_coverage_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A day before the oldest run held is lagging only where runs coverage misses it."""
+    from github_statistics.store import Run
+
+    store = _store()
+    _Fakes(monkeypatch, _scope("a"))
+    store.enter_scope("acme/a", date(2026, 1, 1))
+    for metric in ("issues", "pull_requests"):
+        store.add_coverage("acme/a", metric, WINDOW, YESTERDAY)
+    store.add_coverage("acme/a", "runs", date(2026, 3, 8), YESTERDAY)
+    run = Run(
+        1, "WFR_1", "acme/a", ".github/workflows/ci.yaml", "push", "completed",
+        "success", NOW - timedelta(days=1), "alice", "User", attempt=1, jobs=2,
+    )  # fmt: skip
+    store.upsert_runs([run])
+
+    result = await _collect(store)
+
+    assert result.gap_days == 2
+    assert store.run_log()[0].partial_days == (WINDOW,)
+
+
+async def test_a_repository_only_the_run_log_names_is_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A logged name goes to the resolver; dropped as not public, it is purged."""
+    from github_statistics.scope import Dropped, ResolvedScope
+    from github_statistics.store import RunLogEntry
+
+    store = _store()
+    store.log_run(RunLogEntry(NOW - timedelta(days=1), ("acme/gone",)), keep=14)
+    scope = ResolvedScope("acme", "Organization", (), (Dropped("Gone", "not public"),))
+    fakes = _Fakes(monkeypatch, scope)
+
+    await _collect(store)
+
+    assert fakes.known == ["acme/gone"]
+    assert store.logged_repositories() == []
 
 
 async def test_a_rejected_token_propagates(monkeypatch: pytest.MonkeyPatch) -> None:

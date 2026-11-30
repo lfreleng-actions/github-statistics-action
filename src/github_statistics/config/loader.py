@@ -31,8 +31,10 @@ from .models import (
     Cache,
     Config,
     Contributors,
+    Degraded,
     Identities,
     Metrics,
+    Notify,
     Output,
     Render,
     ResolvedIdentities,
@@ -196,6 +198,9 @@ def _build(data: Mapping[str, Any]) -> Config:
         optional["version"] = data["version"]
     if "classes" in data:
         optional["classes"] = tuple(data["classes"])
+    notify: Mapping[str, Any] = data.get("notify", {})
+    # The schema counts 2.0 as an integer; a float threshold cannot slice.
+    degraded = {key: int(value) for key, value in notify.get("degraded", {}).items()}
     return Config(
         targets=tuple(_target(target) for target in data["targets"]),
         identities=_logins(data.get("identities")),
@@ -206,6 +211,7 @@ def _build(data: Mapping[str, Any]) -> Config:
         budget=Budget(**data.get("budget", {})),
         output=Output(**data.get("output", {})),
         cache=Cache(**data.get("cache", {})),
+        notify=Notify(Degraded(**degraded)),
         **optional,
     )
 

@@ -108,6 +108,8 @@ neither applies to `scope`.
 | `requests_used`     | `run`   | REST requests the run spent                                    |
 | `coverage_complete` | `run`   | `true` when every day of every metric is complete              |
 | `gap_days`          | `run`   | Days the charts show as gaps, summed over targets              |
+| `degraded`          | `run`   | `true` when coverage stays degraded over consecutive runs      |
+| `degraded_reason`   | `run`   | One line naming each degradation trigger, at most 500 chars    |
 | `unclassified_bots` | `run`   | Comma-separated bots that no identity list names               |
 | `repositories`      | `scope` | Comma-separated public repositories in scope                   |
 | `repository_count`  | `scope` | Number of public repositories in scope                         |
@@ -206,7 +208,15 @@ complete example (design Appendix A):
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
-  "cache": { "directory": null }
+  "cache": { "directory": null },
+  "notify": {
+    "degraded": {
+      "unreadable_runs": 2,
+      "unfinished_runs": 3,
+      "partial_runs": 3,
+      "recent_days": 7
+    }
+  }
 }
 ```
 
@@ -253,8 +263,8 @@ organisation, and the nearest one of a name wins:
 | `GHS_MEMBERS`               | Variable           | Feeds the `members` input                                                       |
 | `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                                   |
 | `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                                 |
-| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure notice                                         |
-| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure notice                                                  |
+| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices                  |
+| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices                           |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -265,7 +275,10 @@ the tool as `GITHUB_TOKEN`, so a `GHS_CONFIG` must leave each target's
 a `cache.directory` in `GHS_CONFIG` has no effect there. Without
 `GHS_STORE_KEY` the workflow neither restores nor saves the store and
 says so in a notice; each run then backfills from empty. Without both
-Slack settings the workflow sends no failure notice and warns instead.
+Slack settings the workflow sends no Slack notice and warns instead.
+When the run's `degraded` output is `true`, the `notify-degraded` job
+posts its `degraded_reason` to the same channel; that job never fails
+the workflow.
 
 The App token names the public repositories the scope resolves to,
 with read access alone and no organisation permission, so it cannot

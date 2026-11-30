@@ -15,12 +15,16 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError, best_match
 
+from .models import Degraded, Window
+
 IDENTITY_KEYS = ("org_bots", "external_bots", "members", "member_orgs", "ignore_logins")
 CLASS_KEYS = ("all", "member", "external", "org_bot", "external_bot", "humans", "bots")
 CONTRIBUTOR_COLUMNS = ("merged_by", "closed_by")
 PALETTE_KEYS = ("opened", "closed", "runs", "jobs", "succeeded", "failed")
 WINDOW_MIN_DAYS = 7
 WINDOW_MAX_DAYS = 730
+# The store's run log keeps this many runs, so no streak can be longer.
+DEGRADED_MAX_RUNS = 14
 
 _STRINGS: dict[str, Any] = {
     "type": "array",
@@ -139,6 +143,27 @@ SCHEMA: dict[str, Any] = {
         ),
         "output": _object({"directory": {"type": "string", "minLength": 1}}),
         "cache": _object({"directory": {"type": ["string", "null"], "minLength": 1}}),
+        "notify": _object(
+            {
+                "degraded": _object(
+                    {
+                        **dict.fromkeys(
+                            ("unreadable_runs", "unfinished_runs", "partial_runs"),
+                            {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": DEGRADED_MAX_RUNS,
+                            },
+                        ),
+                        "recent_days": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": WINDOW_MAX_DAYS,
+                        },
+                    }
+                )
+            }
+        ),
     },
 }
 
@@ -227,6 +252,25 @@ def validate(data: Any) -> None:
     if error is not None:
         raise ConfigError(f"{_location(error)}: {_message(error)}")
     _check_owners(data["targets"])
+    _check_partial_runs(data)
+
+
+def _check_partial_runs(data: Mapping[str, Any]) -> None:
+    """Reject a ``partial_runs`` streak no daily run can reach.
+
+    The window moves on a day each daily run, so a day stays among the
+    newest ``recent_days``, and in the window, for at most that many
+    runs; a longer streak would never fire.
+    """
+    notify: Mapping[str, Any] = data["notify"] if "notify" in data else {}
+    degraded = Degraded(**notify["degraded"]) if "degraded" in notify else Degraded()
+    window = Window(**data["window"]) if "window" in data else Window()
+    if degraded.partial_runs > min(degraded.recent_days, window.days):
+        raise ConfigError(
+            f"notify.degraded.partial_runs: {degraded.partial_runs} is more than "
+            f"recent_days ({degraded.recent_days}) or window.days "
+            f"({window.days}), so it can never fire"
+        )
 
 
 def _check_owners(targets: list[dict[str, Any]]) -> None:

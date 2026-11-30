@@ -480,7 +480,7 @@ def test_apply_keeps_a_repository_that_left_complete() -> None:
 def test_apply_purges_a_repository_that_left_incomplete(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from github_statistics.collect.run import window_coverage
+    from github_statistics.collect.coverage import window_coverage
     from github_statistics.store import Store
 
     with Store(Path(":memory:")) as store:
@@ -668,7 +668,7 @@ def test_apply_reads_run_history_once_for_every_departed_repository(
 
 @pytest.mark.parametrize("gap", [1, 7])
 def test_apply_ends_a_departure_at_its_last_read_day(gap: int) -> None:
-    from github_statistics.collect.run import window_coverage
+    from github_statistics.collect.coverage import window_coverage
     from github_statistics.store import Store
 
     read = TODAY - timedelta(days=gap + 1)

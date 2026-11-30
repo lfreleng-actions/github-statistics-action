@@ -49,6 +49,10 @@ from .options import SharedOptions, shared_options
 STRICT_EXIT = 2
 AUTH_EXIT = 3
 TIME_LIMIT = "time limit reached"
+# The degraded_reason output names at most this many of each trigger's
+# repositories or days, and holds at most REASON_LENGTH characters.
+REASON_NAMES = 5
+REASON_LENGTH = 500
 
 _Table = tuple[str, list[str], list[list[str]]]
 
@@ -194,6 +198,13 @@ def _tables(results: Sequence[CollectResult]) -> list[_Table]:
     ]
     if repositories:
         tables.append(("Repositories", ["Repository", "Status"], repositories))
+    degraded = [
+        [result.owner, trigger.label, ", ".join(trigger.names)]
+        for result in results
+        for trigger in result.degradation.triggers
+    ]
+    if degraded:
+        tables.append(("Degraded", ["Owner", "Trigger", "Names"], degraded))
     return tables
 
 
@@ -254,13 +265,35 @@ def report(results: Sequence[CollectResult]) -> str:
     return _markdown(tables)
 
 
+def degraded_reason(results: Sequence[CollectResult]) -> str:
+    """One line naming each trigger that fired and up to `REASON_NAMES` of its names.
+
+    Cut to `REASON_LENGTH` characters, ending in an ellipsis when cut.
+    """
+    parts = []
+    for result in results:
+        for trigger in result.degradation.triggers:
+            names = ", ".join(trigger.names[:REASON_NAMES])
+            more = len(trigger.names) - REASON_NAMES
+            if more > 0:
+                names += f" and {more} more"
+            parts.append(f"{result.owner}: {trigger.label}: {names}")
+    reason = "; ".join(parts)
+    if len(reason) > REASON_LENGTH:
+        reason = reason[: REASON_LENGTH - 1] + "…"
+    return reason
+
+
 def collect_outputs(results: Sequence[CollectResult]) -> dict[str, str]:
-    """The step outputs ``results`` give: requests, coverage and gap days."""
+    """The step outputs ``results`` give: requests, coverage, gaps and degradation."""
     complete = all(result.coverage_complete for result in results)
+    degraded = any(result.degradation.degraded for result in results)
     return {
         "requests_used": str(sum(result.requests for result in results)),
         "coverage_complete": str(complete).lower(),
         "gap_days": str(sum(result.gap_days for result in results)),
+        "degraded": str(degraded).lower(),
+        "degraded_reason": degraded_reason(results),
     }
 
 
