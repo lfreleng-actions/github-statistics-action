@@ -39,7 +39,8 @@ from github_statistics.scope import (
 )
 from github_statistics.store import Store
 
-from .common import scope_keys
+from .common import scope_keys, scope_only
+from .coverage import MetricCoverage, window_coverage
 from .enrich_items import PER_REPOSITORY, enrich_items
 from .items import ITEMS_METRIC, sync_all_items
 from .jobs import ALL_RUNS, enrich_jobs
@@ -55,17 +56,6 @@ INCREMENTAL = "incremental"
 ENRICHMENT = "enrichment"
 BACKFILL = "backfill"
 SWEEP = "sweep"
-# The values of the series coverage grades (`render.model.Coverage`).
-COMPLETE, PARTIAL, NONE = "complete", "partial", "none"
-
-
-@dataclass(frozen=True)
-class MetricCoverage:
-    """How many days of the window one charted metric has, by grade (§7.3)."""
-
-    complete: int
-    partial: int
-    missing: int
 
 
 @dataclass(frozen=True)
@@ -101,17 +91,6 @@ class CollectResult:
         return self.gap_days == 0
 
 
-def _only(scope: ResolvedScope, keys: Iterable[str]) -> ResolvedScope:
-    """``scope`` with only the repositories whose key is among ``keys``."""
-    wanted = {key.lower() for key in keys}
-    repositories = tuple(
-        repository
-        for repository in scope.repositories
-        if f"{scope.owner}/{repository.name}".lower() in wanted
-    )
-    return dataclasses.replace(scope, repositories=repositories)
-
-
 def _refresh(store: Store, keys: Iterable[str]) -> None:
     """Clear the sync state and coverage of ``keys``, keeping their rows.
 
@@ -139,34 +118,6 @@ def _refresh(store: Store, keys: Iterable[str]) -> None:
     except BaseException:
         connection.execute("ROLLBACK")
         raise
-
-
-def window_coverage(
-    store: Store, owner: str, metrics: list[str], start: date, end: date
-) -> tuple[dict[str, MetricCoverage], int]:
-    """Each metric's days from ``start`` to ``end`` by grade; the gap days.
-
-    A gap day is one on which any of ``metrics`` is not complete.
-    """
-    # Imported here: the series package imports this one, and loads render.
-    from github_statistics.series.coverage import daily_coverage
-
-    days = [start + DAY * offset for offset in range((end - start).days + 1)]
-    scope = [store.in_scope(day) for day in days]
-    grades = daily_coverage(store, owner, metrics, days, scope)
-    coverage = {
-        metric: MetricCoverage(
-            complete=values.count(COMPLETE),
-            partial=values.count(PARTIAL),
-            missing=values.count(NONE),
-        )
-        for metric, values in grades.items()
-    }
-    gaps = sum(
-        any(grades[metric][index] != COMPLETE for metric in metrics)
-        for index in range(len(days))
-    )
-    return coverage, gaps
 
 
 @dataclass(frozen=True)
@@ -206,7 +157,11 @@ async def _sync(steps: Steps, transport: Transport, store: Store, plan: _Plan) -
                     key,
                     "items",
                     sync_all_items(
-                        transport, store, _only(plan.scope, [key]), **window, now=now
+                        transport,
+                        store,
+                        scope_only(plan.scope, [key]),
+                        **window,
+                        now=now,
                     ),
                 )
                 for key in keys

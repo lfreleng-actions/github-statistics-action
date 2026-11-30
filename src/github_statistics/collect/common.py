@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Coroutine, Iterable
 from datetime import UTC, datetime
 from typing import Any, TypeVar
@@ -37,6 +38,17 @@ def scope_keys(store: Store, scope: ResolvedScope, now: datetime) -> list[str]:
             f"{scope.owner}/{repository.name}" for repository in scope.repositories
         )
     ]
+
+
+def scope_only(scope: ResolvedScope, keys: Iterable[str]) -> ResolvedScope:
+    """``scope`` with only the repositories whose key is among ``keys``."""
+    wanted = {key.lower() for key in keys}
+    repositories = tuple(
+        repository
+        for repository in scope.repositories
+        if f"{scope.owner}/{repository.name}".lower() in wanted
+    )
+    return dataclasses.replace(scope, repositories=repositories)
 
 
 async def run_concurrently(syncs: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
