@@ -666,7 +666,6 @@ def test_apply_reads_run_history_once_for_every_departed_repository(
         assert calls == {"earliest_run_day": 2, "days_missing_jobs": 1}
 
 
-@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
 @pytest.mark.parametrize("gap", [1, 7])
 def test_apply_ends_a_departure_at_its_last_read_day(gap: int) -> None:
     from github_statistics.collect.run import window_coverage
@@ -714,7 +713,6 @@ def test_apply_purges_a_departure_whose_trailing_gap_is_too_long() -> None:
         assert store.stored_repositories() == []
 
 
-@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
 def test_apply_trims_a_bounded_gap_that_fills_a_seven_day_window() -> None:
     from github_statistics.store import Store
 
@@ -755,7 +753,6 @@ def test_apply_does_not_trim_to_a_day_only_the_horizon_excuses() -> None:
         assert store.stored_repositories() == ["acme/b"]
 
 
-@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
 def test_apply_trims_a_stored_departure_and_keeps_it() -> None:
     from github_statistics.store import Store
 
@@ -773,7 +770,6 @@ def test_apply_trims_a_stored_departure_and_keeps_it() -> None:
         assert store.scope_intervals("acme/a") == [(WINDOW, left - timedelta(days=1))]
 
 
-@pytest.mark.xfail(strict=True, reason="departures not yet trimmed")
 def test_apply_trimmed_departure_returns_from_its_return_day() -> None:
     from github_statistics.store import Store
 

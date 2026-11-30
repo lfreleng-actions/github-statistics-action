@@ -458,7 +458,6 @@ def test_scope_intervals() -> None:
         assert store.in_scope(_day(9)) == ["acme/a", "acme/b"]
 
 
-@pytest.mark.xfail(strict=True, reason="trim_scope not yet added")
 def test_trim_scope_moves_the_last_closed_end_earlier_only() -> None:
     """A trim ends the last closed interval earlier, never later or before it starts."""
     with _store() as store:
