@@ -277,14 +277,16 @@ src/github_statistics/
                   for reading, failures, $GITHUB_OUTPUT and step
                   summary writers)
   config/         schema.py (jsonschema), models.py (frozen dataclasses),
-                  loader.py (file, variable, XDG default)
+                  loader.py (file, variable, XDG default),
+                  identities.py (identity settings, §7.2)
   client/         transport.py, policy.py, accounting.py, cooldown.py,
                   paging.py, budget.py, errors.py, graphql.py (batched
                   nodes()), runs.py, closers.py
   scope/          resolver.py: targets -> concrete repository list;
                   apply.py: the resolved list -> the store's scope table
   store/          models.py (records), codec.py (rows), schema.py,
-                  base.py (transactions), sqlite.py (Store), paths.py
+                  base.py (transactions), sqlite.py (Store), paths.py,
+                  members.py (public member lists)
   collect/        items.py (issues and pull requests), sync per
                   metric, coverage.py
   series/         daily.py, identity.py, leaderboard.py, coverage.py

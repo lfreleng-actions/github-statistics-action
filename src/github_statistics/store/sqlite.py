@@ -9,9 +9,9 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from . import codec
-from .aggregates import AggregateStore
 from .base import assignments, marks
-from .models import DayRange, Item, Member, Run, RunLogEntry, SyncState
+from .members import MemberStore
+from .models import DayRange, Item, Run, RunLogEntry, SyncState
 from .schema import REPOSITORY_TABLES, TABLES
 
 _UPSERT_SYNC = (
@@ -21,48 +21,13 @@ _UPSERT_SYNC = (
 )
 
 
-class Store(AggregateStore):
+class Store(MemberStore):
     """One SQLite store, used as a context manager.
 
     Every write method runs in one transaction, so an exception, or a
     crash, part-way through a write leaves the previous state.
     ``Store(Path(":memory:"))`` gives an in-memory store.
     """
-
-    # Members
-
-    def replace_members(self, org: str, logins: Iterable[str], today: date) -> None:
-        """Make ``logins`` the public members of ``org`` as seen ``today``.
-
-        Organisation names match whatever their case, as GitHub's do, so
-        the rows of every spelling of ``org`` are replaced and stored
-        under ``org``. Logins already stored keep their earliest
-        ``first_seen``; logins no longer listed are deleted.
-        """
-        current = sorted(set(logins))
-        seen = codec.day(today)
-        with self._transaction() as connection:
-            first_seen: dict[str, str] = {}
-            for login, first in connection.execute(
-                "SELECT login, first_seen FROM members WHERE lower(org) = lower(?)",
-                (org,),
-            ):
-                first_seen[login] = min(first_seen.get(login, first), first)
-            connection.execute(
-                "DELETE FROM members WHERE lower(org) = lower(?)", (org,)
-            )
-            connection.executemany(
-                "INSERT INTO members (org, login, first_seen, last_seen)"
-                " VALUES (?, ?, ?, ?)",
-                ((org, login, first_seen.get(login, seen), seen) for login in current),
-            )
-
-    def members(self, org: str) -> list[Member]:
-        """The stored public members of ``org``, by login."""
-        rows = self._connection.execute(
-            "SELECT * FROM members WHERE org = ? ORDER BY login", (org,)
-        )
-        return [codec.member_from_row(row) for row in rows]
 
     # Sync state
 

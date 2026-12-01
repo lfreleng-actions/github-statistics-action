@@ -9,7 +9,6 @@ counts only on a day its repository was in scope.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import date
 
 from . import codec
@@ -327,19 +326,3 @@ class AggregateStore(ActivityStore):
             (repo, login, account_type, automation, runs, jobs)
             for repo, login, account_type, automation, runs, jobs in rows
         ]
-
-    def member_logins(self, orgs: Iterable[str]) -> list[str]:
-        """The distinct stored public members of any of ``orgs``, sorted.
-
-        Organisation names match whatever their case, as GitHub's do, so
-        a configured ``ACME`` finds the members stored under ``acme``.
-        """
-        folded = sorted({org.lower() for org in orgs})
-        if not folded:
-            return []
-        rows = self._connection.execute(
-            "SELECT DISTINCT login FROM members"
-            f" WHERE lower(org) IN ({marks(len(folded))}) ORDER BY login",
-            folded,
-        )
-        return [login for (login,) in rows]
