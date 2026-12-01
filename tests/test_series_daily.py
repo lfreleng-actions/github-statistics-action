@@ -435,3 +435,70 @@ def test_reviews_count_approved_and_changes_requested_by_submitted_day() -> None
     assert sum(series.values(*approved, "all")) == 3
     assert sum(series.values(*changes, "all")) == 1
     assert set(series.coverage) == {"pull_requests", "issues", "workflows", "reviews"}
+
+
+def _membership_class(author: str, day: int, *, dated: bool) -> str:
+    """The class one pull request by ``author`` on ``day`` charts under.
+
+    ``acme`` lists alice on 3 March, its first read; alice and bob on 5
+    March; bob alone on 7 March; both again on 9 March.
+    """
+    from github_statistics.config import Config, Identities, Target
+    from github_statistics.config.models import Window
+    from github_statistics.series import build_series
+    from github_statistics.store import Store
+
+    loose: Any = Identities
+    identities = loose(dated_membership=True) if dated else Identities()
+    config = Config(
+        targets=(Target("acme"),), window=Window(days=10), identities=identities
+    )
+    with Store(MEMORY) as store:
+        store.enter_scope("acme/a", _day(1))
+        for read, logins in ((3, ["alice"]), (5, ["alice", "bob"]), (7, ["bob"])):
+            store.replace_members("acme", logins, _day(read))
+        store.replace_members("acme", ["alice", "bob"], _day(9))
+        store.upsert_items([_item(1, author=author, created_at=_at(day))])
+        series = build_series(store, config, config.targets[0], until=UNTIL)
+    found = [c for c in CLASSES if series.values("pull_requests", "opened", c)[day - 1]]
+    assert len(found) == 1
+    return found[0]
+
+
+@pytest.mark.parametrize(
+    "author,day,expected",
+    [
+        ("alice", 2, "member"),
+        ("bob", 4, "external"),
+        ("bob", 5, "member"),
+        ("alice", 5, "member"),
+        ("alice", 6, "external"),
+        ("alice", 8, "external"),
+        ("alice", 9, "member"),
+    ],
+    ids=[
+        "first-read-from-window-start",
+        "joiner-before-first-seen",
+        "joiner-from-first-seen",
+        "leaver-up-to-last-seen",
+        "leaver-after-last-seen",
+        "returner-while-away",
+        "returner-from-new-first-seen",
+    ],
+)
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_dated_membership_counts_members_by_day(
+    author: str, day: int, expected: str
+) -> None:
+    """With ``dated_membership`` on, a login is a member only inside its spells."""
+    assert _membership_class(author, day, dated=True) == expected
+
+
+@pytest.mark.parametrize(
+    "author,day", [("alice", 2), ("bob", 4), ("alice", 6), ("alice", 8)]
+)
+def test_undated_membership_applies_the_latest_list_to_the_whole_window(
+    author: str, day: int
+) -> None:
+    """Off by default: the logins on the latest read are members every day."""
+    assert _membership_class(author, day, dated=False) == "member"

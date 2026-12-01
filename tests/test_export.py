@@ -178,6 +178,69 @@ def test_tables_and_reviews_documents() -> None:
     ]
 
 
+def _review_classes(*, dated: bool) -> dict[int, str]:
+    """The class ``reviews.json`` gives bob's review on each day he reviewed.
+
+    ``acme`` lists alice on 1 March, its first read; alice and bob on 3
+    and 5 March; alice alone on 7 March; both again on 9 March. Bob
+    reviews on 2, 4, 8 and 9 March.
+    """
+    from github_statistics.config import Config, Identities, Target
+    from github_statistics.config.models import Window
+    from github_statistics.export import build_documents
+    from github_statistics.store import Review, Store
+
+    loose: Any = Identities
+    config = Config(
+        targets=(Target("acme"),),
+        window=Window(days=10),
+        identities=loose(dated_membership=True) if dated else Identities(),
+    )
+    reads = ((1, ["alice"]), (3, ["alice", "bob"]), (5, ["alice", "bob"]))
+    with Store(Path(":memory:")) as store:
+        store.enter_scope("acme/a", date(2026, 3, 1))
+        for day, logins in (*reads, (7, ["alice"]), (9, ["alice", "bob"])):
+            store.replace_members("acme", logins, date(2026, 3, day))
+        store.replace_reviews(
+            "acme/a",
+            1,
+            [
+                Review(
+                    day, f"PRR_{day}", "acme/a", 1, "bob", "User", "APPROVED", _at(day)
+                )
+                for day in (2, 4, 8, 9)
+            ],
+        )
+        documents = build_documents(
+            store,
+            config,
+            config.targets[0],
+            until=UNTIL,
+            generated=GENERATED,
+            version="1.2.3",
+        )
+    return {
+        int(review["submitted_at"][8:10]): review["class"]
+        for review in documents["reviews"]["reviews"]
+    }
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_dated_membership_classes_each_review_by_its_day() -> None:
+    """Dated: a review before joining, or after leaving, is external."""
+    assert _review_classes(dated=True) == {
+        2: "external",
+        4: "member",
+        8: "external",
+        9: "member",
+    }
+
+
+def test_undated_membership_classes_reviews_by_the_latest_list() -> None:
+    """Undated: a login on the latest read is a member for every review."""
+    assert _review_classes(dated=False) == dict.fromkeys((2, 4, 8, 9), "member")
+
+
 def test_meta_document_records_the_run() -> None:
     meta = _documents()["meta"]
     assert meta["tool_version"] == "1.2.3"

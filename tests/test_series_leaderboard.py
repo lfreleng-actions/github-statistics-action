@@ -537,3 +537,80 @@ def test_repository_table_holds_review_shares_until_reviews_are_read() -> None:
         table = _table(store, config)
     assert table["acme/a"].coverage["reviews"] == 1.0
     assert table["acme/b"].coverage["reviews"] == 1.0
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_dated_membership_classes_a_row_by_most_of_its_activity() -> None:
+    """A login that was a member for part of the window takes its majority class.
+
+    alice leaves after the first read, dave joins on the second; each
+    does most of their work on one side of that change.
+    """
+    with _store() as store:
+        store.replace_members("acme", ["dave"], _day(4))
+        store.upsert_items(
+            [
+                _item(1, created_at=_at(1)),
+                _item(2, created_at=_at(1)),
+                _item(3, created_at=_at(5)),
+                _item(4, author="dave", created_at=_at(2)),
+                _item(5, author="dave", created_at=_at(2)),
+                _item(6, author="dave", created_at=_at(5)),
+            ]
+        )
+        undated = _board(store)
+        dated = _board(store, _config(dated_membership=True))
+
+    assert (undated["alice"].actor_class, undated["dave"].actor_class) == (
+        "external",
+        "member",
+    )
+    assert (dated["alice"].actor_class, dated["dave"].actor_class) == (
+        "member",
+        "external",
+    )
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_dated_membership_classes_mergers_and_closers_by_their_days() -> None:
+    """A login seen only merging or closing is classed by the days it did so.
+
+    alice merges bob's pull request on 1 March, then leaves the list;
+    dave closes bob's issue on 2 March, before he joins on 4 March.
+    """
+    with _store() as store:
+        store.replace_members("acme", ["dave"], _day(4))
+        store.upsert_items(
+            [
+                _item(
+                    1,
+                    author="bob",
+                    created_at=_at(1),
+                    merged_at=_at(1),
+                    closed_at=_at(1),
+                    merged_by="alice",
+                    merged_by_type="User",
+                ),
+                _item(
+                    2,
+                    kind="issue",
+                    author="bob",
+                    created_at=_at(2),
+                    closed_at=_at(2),
+                    closed_by="dave",
+                    closed_by_type="User",
+                ),
+            ]
+        )
+        columns = ("merged_by", "closed_by")
+        undated = _board(store, _config(columns=columns))
+        dated = _board(store, _config(columns=columns, dated_membership=True))
+
+    assert (undated["alice"].actor_class, undated["dave"].actor_class) == (
+        "external",
+        "member",
+    )
+    assert (dated["alice"].actor_class, dated["dave"].actor_class) == (
+        "member",
+        "external",
+    )

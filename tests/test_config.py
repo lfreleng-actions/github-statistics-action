@@ -584,6 +584,33 @@ def test_empty_member_orgs_means_the_owner() -> None:
     assert (resolved.values, resolved.source) == (("acme",), "config")
 
 
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_dated_membership_is_off_unless_a_level_turns_it_on() -> None:
+    """``dated_membership`` resolves like a list: the highest level setting it wins."""
+    from github_statistics.config import Identities, loads, resolve_identities
+
+    resolve: Any = resolve_identities
+    loose: Any = Identities
+    plain = loads(_raw())
+    config = loads(
+        json.dumps(
+            {
+                "identities": {"dated_membership": True},
+                "targets": [
+                    {"owner": "acme"},
+                    {"owner": "beta", "identities": {"dated_membership": False}},
+                ],
+            }
+        )
+    )
+    acme, beta = config.targets
+
+    assert not resolve(plain.targets[0], plain).dated_membership
+    assert resolve(acme, config).dated_membership
+    assert not resolve(beta, config).dated_membership
+    assert resolve(beta, config, loose(dated_membership=True)).dated_membership
+
+
 def test_resolve_token_reads_the_named_variable() -> None:
     """The token comes from the environment variable the target names."""
     from github_statistics.config import loads, resolve_token

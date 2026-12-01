@@ -720,6 +720,97 @@ def test_a_version_3_store_gains_an_empty_run_log(tmp_path: Path) -> None:
         assert store.run_log() == []
 
 
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_a_version_4_store_keeps_its_members_and_learns_its_reads(
+    tmp_path: Path,
+) -> None:
+    """A version-4 store keeps every member row; each organisation's reads follow."""
+    from github_statistics.store import SCHEMA_VERSION, Member, Store
+
+    path = tmp_path / "stats.sqlite"
+    with Store(path) as store:
+        _fill(store, "acme/a", 1)
+        before = store.counts()
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TABLE members")
+    connection.execute("DROP TABLE member_reads")
+    connection.execute(
+        "CREATE TABLE members (org TEXT NOT NULL, login TEXT NOT NULL,"
+        " first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,"
+        " PRIMARY KEY (org, login))"
+    )
+    connection.executemany(
+        "INSERT INTO members VALUES ('acme', ?, ?, '2026-03-05')",
+        [("alice", "2026-03-01"), ("bob", "2026-03-04")],
+    )
+    connection.execute("PRAGMA user_version = 4")
+    connection.commit()
+    connection.close()
+
+    with Store(path) as opened:
+        migrated: Any = opened
+        assert migrated.schema_version() == SCHEMA_VERSION == 5
+        assert migrated.counts() == {**before, "members": 2, "member_reads": 1}
+        assert migrated.members("acme") == [
+            Member("acme", "alice", _day(1), _day(5)),
+            Member("acme", "bob", _day(4), _day(5)),
+        ]
+        assert migrated.member_spells(["acme"]) == [
+            ("alice", None, None),
+            ("bob", _day(4), None),
+        ]
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_replace_members_keeps_each_spell() -> None:
+    """A login that leaves keeps its spell; one that returns opens another."""
+    with _store() as store:
+        store.replace_members("acme", ["alice", "bob"], _day(1))
+        store.replace_members("acme", ["bob"], _day(3))
+        store.replace_members("acme", ["alice", "bob"], _day(5))
+        store.replace_members("acme", ["alice"], _day(5))
+
+        assert store.member_logins(["acme"]) == ["alice"]
+        assert store.member_spells(["acme"]) == [
+            ("alice", None, _day(1)),
+            ("alice", _day(5), None),
+            ("bob", None, _day(4)),
+        ]
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_replace_members_opens_only_the_first_reads_spells() -> None:
+    """A same-day reread neither backdates a joiner nor drops a first-read spell."""
+    with _store() as store:
+        store.replace_members("acme", [], _day(2))
+        store.replace_members("acme", ["alice"], _day(2))
+        store.replace_members("other", ["carol", "dave"], _day(2))
+        store.replace_members("other", ["dave"], _day(2))
+
+        assert store.member_spells(["acme"]) == [("alice", _day(2), None)]
+        assert store.member_spells(["other"]) == [
+            ("carol", None, _day(1)),
+            ("dave", None, None),
+        ]
+
+
+@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
+def test_replace_members_matches_logins_whatever_their_case() -> None:
+    """A login listed under a new spelling extends its spell."""
+    with _store() as store:
+        store.replace_members("acme", ["Alice"], _day(1))
+        store.replace_members("acme", ["bob"], _day(3))
+        store.replace_members("acme", ["bob", "Alice"], _day(5))
+        store.replace_members("acme", ["alice", "BOB"], _day(7))
+
+        assert store.member_logins(["acme"]) == ["BOB", "alice"]
+        assert store.member_spells(["acme"]) == [
+            ("Alice", None, _day(1)),
+            ("BOB", _day(3), None),
+            ("alice", _day(5), None),
+        ]
+
+
 def test_run_log_keeps_the_newest_runs() -> None:
     """The run log reads newest first and keeps only the newest ``keep`` runs."""
     from github_statistics.store import RunLogEntry
