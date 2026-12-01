@@ -12,7 +12,7 @@ the only input besides the configuration.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from types import MappingProxyType
@@ -103,14 +103,21 @@ class _Counter:
         self,
         days: tuple[date, ...],
         identities: ResolvedIdentities,
-        members: frozenset[str],
+        members: Collection[str],
     ) -> None:
-        """Start every vector at zero; classes resolve once per ``(login, type)``."""
+        """Start every vector at zero; classes resolve once per ``(login, type)``.
+
+        With dated membership, ``members`` maps logins to spells and
+        classes resolve once per day as well.
+        """
         self._index = {day: position for position, day in enumerate(days)}
         self._width = len(days)
         self._identities = identities
         self._members = members
-        self._classes: dict[tuple[str | None, str | None], ActorClass | None] = {}
+        self._dated = isinstance(members, Mapping)
+        self._classes: dict[
+            tuple[str | None, str | None, date | None], ActorClass | None
+        ] = {}
         self.vectors: dict[SeriesKey, list[int]] = {}
 
     def start(self, metric: str, series: str) -> None:
@@ -119,15 +126,15 @@ class _Counter:
             self.vectors[metric, series, actor_class.value] = [0] * self._width
 
     def classify(
-        self, login: str | None, account_type: str | None
+        self, login: str | None, account_type: str | None, day: date
     ) -> ActorClass | None:
-        """The class of one actor, computed once per distinct pair."""
-        pair = (login, account_type)
-        if pair not in self._classes:
-            self._classes[pair] = classify(
-                login, account_type, self._identities, self._members
+        """The class of one actor on ``day``, computed once per distinct key."""
+        key = (login, account_type, day if self._dated else None)
+        if key not in self._classes:
+            self._classes[key] = classify(
+                login, account_type, self._identities, self._members, day
             )
-        return self._classes[pair]
+        return self._classes[key]
 
     def add(
         self, metric: str, series: str, actor_class: ActorClass, day: date, count: int
@@ -173,7 +180,7 @@ def _count_items(
             _ITEM_KINDS[metric], _ITEM_COLUMNS[series], days[0], days[-1]
         )
         for row in rows:
-            actor_class = counter.classify(row.login, row.account_type)
+            actor_class = counter.classify(row.login, row.account_type, row.day)
             if actor_class is not None:
                 counter.add(metric, series, actor_class, row.day, row.count)
 
@@ -184,7 +191,7 @@ def _count_reviews(store: Store, counter: _Counter, days: tuple[date, ...]) -> N
         counter.start(REVIEWS, series)
         rows = store.review_day_counts(_REVIEW_STATES[series], days[0], days[-1])
         for row in rows:
-            actor_class = counter.classify(row.login, row.account_type)
+            actor_class = counter.classify(row.login, row.account_type, row.day)
             if actor_class is not None:
                 counter.add(REVIEWS, series, actor_class, row.day, row.count)
 
@@ -203,7 +210,7 @@ def _count_runs(
         if row.automation is not None:
             actor_class: ActorClass | None = AUTOMATION_CLASSES[row.automation]
         else:
-            actor_class = counter.classify(row.login, row.account_type)
+            actor_class = counter.classify(row.login, row.account_type, row.day)
         if actor_class is None:
             continue
         if WORKFLOWS in wanted:

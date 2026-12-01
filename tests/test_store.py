@@ -662,7 +662,7 @@ def test_a_version_1_store_migrates_keeping_every_row(tmp_path: Path) -> None:
     connection.close()
 
     with Store(path) as store:
-        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
+        assert (store.schema_version(), SCHEMA_VERSION) == (5, 5)
         assert 0 not in before.values()
         assert store.counts() == {**before, "sync_state": before["sync_state"] + 1}
         state = store.sync_state("acme/a", "issues")
@@ -694,7 +694,7 @@ def test_a_version_2_store_gains_the_cursor_keeping_every_row(
     connection.close()
 
     with Store(path) as store:
-        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
+        assert (store.schema_version(), SCHEMA_VERSION) == (5, 5)
         assert 0 not in before.values()
         assert store.counts() == before
         assert store.sync_state("acme/a", "items") == marked
@@ -715,12 +715,11 @@ def test_a_version_3_store_gains_an_empty_run_log(tmp_path: Path) -> None:
     connection.close()
 
     with Store(path) as store:
-        assert (store.schema_version(), SCHEMA_VERSION) == (4, 4)
+        assert (store.schema_version(), SCHEMA_VERSION) == (5, 5)
         assert store.counts() == before
         assert store.run_log() == []
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_a_version_4_store_keeps_its_members_and_learns_its_reads(
     tmp_path: Path,
 ) -> None:
@@ -761,7 +760,6 @@ def test_a_version_4_store_keeps_its_members_and_learns_its_reads(
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_replace_members_keeps_each_spell() -> None:
     """A login that leaves keeps its spell; one that returns opens another."""
     with _store() as store:
@@ -778,7 +776,6 @@ def test_replace_members_keeps_each_spell() -> None:
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_replace_members_opens_only_the_first_reads_spells() -> None:
     """A same-day reread neither backdates a joiner nor drops a first-read spell."""
     with _store() as store:
@@ -794,7 +791,6 @@ def test_replace_members_opens_only_the_first_reads_spells() -> None:
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_replace_members_matches_logins_whatever_their_case() -> None:
     """A login listed under a new spelling extends its spell."""
     with _store() as store:
@@ -872,7 +868,7 @@ def test_unfinished_names_marked_repositories_in_scope(tmp_path: Path) -> None:
     from github_statistics.store import Store, SyncState
 
     with Store(tmp_path / "stats.sqlite") as store:
-        assert store.schema_version() == 4
+        assert store.schema_version() == 5
         for repo in ("acme/a", "acme/b", "acme/c"):
             store.enter_scope(repo, _day(3))
             store.set_sync_state(SyncState(repo, "items", unfinished=repo != "acme/c"))

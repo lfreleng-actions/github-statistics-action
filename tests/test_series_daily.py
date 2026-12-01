@@ -69,7 +69,7 @@ def _run(run_id: int, repo: str = "acme/a", **extra: Any) -> Any:
     return Run(**values)
 
 
-def _config(days: int = 10, **identities: tuple[str, ...]) -> Any:
+def _config(days: int = 10, **identities: Any) -> Any:
     """A configuration for ``acme`` charting every metric over ``days`` days."""
     from github_statistics.config import Config, Identities, Target
     from github_statistics.config.models import Metrics, Window
@@ -486,7 +486,6 @@ def _membership_class(author: str, day: int, *, dated: bool) -> str:
         "returner-from-new-first-seen",
     ],
 )
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_counts_members_by_day(
     author: str, day: int, expected: str
 ) -> None:

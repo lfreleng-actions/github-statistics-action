@@ -543,7 +543,8 @@ def test_identity_precedence(key: str, highest: str) -> None:
     if "config" in present:
         document["identities"] = {key: values["config"]}
     config = loads(json.dumps(document))
-    cli = Identities(**{key: tuple(values["cli"])}) if "cli" in present else None
+    cli_values: dict[str, Any] = {key: tuple(values["cli"])}
+    cli = Identities(**cli_values) if "cli" in present else None
 
     resolved = getattr(resolve_identities(config.targets[0], config, cli), key)
 
@@ -584,7 +585,6 @@ def test_empty_member_orgs_means_the_owner() -> None:
     assert (resolved.values, resolved.source) == (("acme",), "config")
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_is_off_unless_a_level_turns_it_on() -> None:
     """``dated_membership`` resolves like a list: the highest level setting it wins."""
     from github_statistics.config import Identities, loads, resolve_identities

@@ -84,6 +84,7 @@ def _build(**values: Any) -> SharedOptions:
             members=_identity(values["members"]),
             member_orgs=_identity(values["member_orgs"]),
             ignore_logins=_identity(values["ignore_logins"]),
+            dated_membership=values["dated_membership"],
         ),
     )
     return SharedOptions(
@@ -95,10 +96,15 @@ def _build(**values: Any) -> SharedOptions:
 
 
 def _option(
-    name: str, annotation: Any, metavar: str, text: str, **extra: Any
+    name: str, annotation: Any, metavar: str | None, text: str, **extra: Any
 ) -> inspect.Parameter:
-    """A keyword-only parameter carrying the Typer option ``--name``."""
+    """A keyword-only parameter carrying the Typer option ``--name``.
+
+    A ``bool`` option is a switch with a ``--no-`` form to turn it off.
+    """
     flag = "--" + name.replace("_", "-")
+    if annotation == bool | None:
+        flag = f"{flag}/--no-{flag[2:]}"
     info = typer.Option(None, flag, metavar=metavar, help=text, **extra)
     return inspect.Parameter(
         name, inspect.Parameter.KEYWORD_ONLY, default=info, annotation=annotation
@@ -154,6 +160,12 @@ def _parameters() -> list[inspect.Parameter]:
         ),
         _option(
             "ignore_logins", lists, "LOGINS", f"Accounts left out; {_IDENTITY_HELP}."
+        ),
+        _option(
+            "dated_membership",
+            bool | None,
+            None,
+            "Count public members only on the days of their membership (§7.1).",
         ),
     ]
 

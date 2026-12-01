@@ -291,6 +291,7 @@ def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str,
         "owner": site.target.owner,
         "member_orgs": identities.member_orgs.values,
         "named_members": bool(identities.members.values),
+        "dated_membership": identities.dated_membership,
         "metrics": metrics,
         "columns": columns,
         "contributors": [

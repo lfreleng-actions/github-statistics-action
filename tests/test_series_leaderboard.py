@@ -539,7 +539,6 @@ def test_repository_table_holds_review_shares_until_reviews_are_read() -> None:
     assert table["acme/b"].coverage["reviews"] == 1.0
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_classes_a_row_by_most_of_its_activity() -> None:
     """A login that was a member for part of the window takes its majority class.
 
@@ -571,7 +570,6 @@ def test_dated_membership_classes_a_row_by_most_of_its_activity() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_classes_mergers_and_closers_by_their_days() -> None:
     """A login seen only merging or closing is classed by the days it did so.
 

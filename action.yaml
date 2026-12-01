@@ -91,6 +91,10 @@ inputs:
     description: "Accounts left out; replaces the configured list"
     required: false
     default: ""
+  dated_membership:
+    description: "'true' to count public members only while members"
+    required: false
+    default: ""
   tool_version:
     description: "github-statistics release to run instead of the runtime pin"
     required: false
@@ -159,6 +163,7 @@ runs:
         GHSA_MEMBERS: ${{ inputs.members }}
         GHSA_MEMBER_ORGS: ${{ inputs.member_orgs }}
         GHSA_IGNORE_LOGINS: ${{ inputs.ignore_logins }}
+        GHSA_DATED_MEMBERSHIP: ${{ inputs.dated_membership }}
         GHSA_TOOL_VERSION: ${{ inputs.tool_version }}
         GHSA_USE_LOCAL_SOURCE: ${{ inputs.use_local_source }}
         GHSA_EVENT_NAME: ${{ github.event_name }}
@@ -271,6 +276,13 @@ runs:
         add_list --members "$GHSA_MEMBERS"
         add_list --member-orgs "$GHSA_MEMBER_ORGS"
         add_list --ignore-logins "$GHSA_IGNORE_LOGINS"
+        # Either value outranks the configuration; empty leaves it alone.
+        case "$GHSA_DATED_MEMBERSHIP" in
+          true) GHSA_ARGS+=(--dated-membership) ;;
+          false) GHSA_ARGS+=(--no-dated-membership) ;;
+          "") ;;
+          *) error "dated_membership must be 'true' or 'false'" ;;
+        esac
 
         if [ "$GHSA_COMMAND" = "run" ]; then
           # run writes its own outputs to $GITHUB_OUTPUT.

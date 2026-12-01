@@ -225,7 +225,6 @@ def _review_classes(*, dated: bool) -> dict[int, str]:
     }
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_classes_each_review_by_its_day() -> None:
     """Dated: a review before joining, or after leaving, is external."""
     assert _review_classes(dated=True) == {

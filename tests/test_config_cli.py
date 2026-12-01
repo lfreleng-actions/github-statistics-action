@@ -72,7 +72,6 @@ def test_identity_flag_repeats() -> None:
     assert members["values"] == ["m1", "m2", "m3"]
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 def test_dated_membership_flag_outranks_the_configuration() -> None:
     """``--no-dated-membership`` turns off what the configuration turns on."""
     raw = json.dumps(

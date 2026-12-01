@@ -66,7 +66,7 @@
       </tbody>
     </table>
   </div>
-  <p class="note">Members are people whose membership of {{ member_orgs | join(" or ") }} is public on GitHub{% if named_members %}, and the people this site's configuration names as members{% endif %}; everyone else, including members who keep their membership private, appears as an external contributor. If {{ owner }} is a user rather than an organisation, {{ owner }} counts as a member too.</p>
+  <p class="note">Members are people whose membership of {{ member_orgs | join(" or ") }} is public on GitHub{% if named_members %}, and the people this site's configuration names as members{% endif %}; everyone else, including members who keep their membership private, appears as an external contributor. If {{ owner }} is a user rather than an organisation, {{ owner }} counts as a member too.{% if dated_membership %} Membership counts by day: activity counts as a member's only on days the public list held the login, and a person who was a member for part of the window appears in the class where most of their activity in the window falls.{% endif %}</p>
 </section>
 <section id="repositories">
   <h2>Repositories</h2>

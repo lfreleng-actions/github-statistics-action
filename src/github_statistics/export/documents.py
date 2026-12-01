@@ -108,7 +108,11 @@ def _reviews(
         if review.repo not in scope.get(review.submitted_at.date(), set()):
             continue
         actor_class = classify(
-            review.reviewer, review.reviewer_type, identities, members
+            review.reviewer,
+            review.reviewer_type,
+            identities,
+            members,
+            review.submitted_at.date(),
         )
         if actor_class is None:
             continue

@@ -36,6 +36,7 @@ INPUTS = {
     "members",
     "member_orgs",
     "ignore_logins",
+    "dated_membership",
     "tool_version",
     "use_local_source",
 }
@@ -222,7 +223,6 @@ def test_max_minutes_reaches_the_tool_only_when_set(tmp_path: Path) -> None:
     assert "--max-minutes" not in (unset / "args").read_text(encoding="utf-8")
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 @pytest.mark.parametrize(
     ("value", "flag", "other"),
     [
@@ -252,7 +252,6 @@ def test_dated_membership_unset_passes_no_flag(tmp_path: Path) -> None:
     assert "--no-dated-membership" not in args
 
 
-@pytest.mark.xfail(strict=True, reason="dated membership not implemented")
 @pytest.mark.parametrize("value", ["yes", "True", "1"])
 def test_dated_membership_refuses_another_value(tmp_path: Path, value: str) -> None:
     """Any value but ``true``, ``false`` or empty fails before the tool runs."""
