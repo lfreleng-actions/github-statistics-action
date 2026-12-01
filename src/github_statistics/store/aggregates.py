@@ -73,6 +73,25 @@ class AggregateStore(ActivityStore):
             for day, login, account_type, count in rows
         ]
 
+    def review_day_counts(
+        self, state: str, from_day: date, to_day: date
+    ) -> list[ActorDayCount]:
+        """Reviews in ``state`` per submitted day and reviewer, in scope that day."""
+        low, high = codec.day_bounds(from_day, to_day)
+        rows = self._connection.execute(
+            "SELECT substr(submitted_at, 1, 10) AS day, reviewer, reviewer_type,"
+            " COUNT(*) FROM reviews WHERE state = ?"
+            " AND submitted_at >= ? AND submitted_at < ?"
+            f" AND {_in_scope('reviews', 'submitted_at')}"
+            " GROUP BY day, reviewer, reviewer_type"
+            " ORDER BY day, reviewer, reviewer_type",
+            (state, low, high),
+        )
+        return [
+            ActorDayCount(codec.parse_day(day), login, account_type, count)
+            for day, login, account_type, count in rows
+        ]
+
     def run_day_counts(self, from_day: date, to_day: date) -> list[RunDayCount]:
         """Runs and summed jobs per creation day, actor and conclusion, in scope.
 

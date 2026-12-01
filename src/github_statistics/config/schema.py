@@ -20,7 +20,16 @@ from .models import Degraded, Window
 IDENTITY_KEYS = ("org_bots", "external_bots", "members", "member_orgs", "ignore_logins")
 CLASS_KEYS = ("all", "member", "external", "org_bot", "external_bot", "humans", "bots")
 CONTRIBUTOR_COLUMNS = ("merged_by", "closed_by")
-PALETTE_KEYS = ("opened", "closed", "runs", "jobs", "succeeded", "failed")
+PALETTE_KEYS = (
+    "opened",
+    "closed",
+    "runs",
+    "jobs",
+    "succeeded",
+    "failed",
+    "approved",
+    "changes_requested",
+)
 WINDOW_MIN_DAYS = 7
 WINDOW_MAX_DAYS = 730
 # The store's run log keeps this many runs, so no streak can be longer.
@@ -89,7 +98,13 @@ SCHEMA: dict[str, Any] = {
         ),
         "metrics": _object(
             dict.fromkeys(
-                ("pull_requests", "issues", "workflows", "workflow_outcomes"),
+                (
+                    "pull_requests",
+                    "issues",
+                    "workflows",
+                    "workflow_outcomes",
+                    "reviews",
+                ),
                 {"type": "boolean"},
             )
         ),
@@ -119,6 +134,7 @@ SCHEMA: dict[str, Any] = {
                         "pull_requests": {"enum": ["opened", "closed"]},
                         "issues": {"enum": ["opened", "closed"]},
                         "workflows": {"enum": ["runs", "jobs"]},
+                        "reviews": {"enum": ["approved", "changes_requested"]},
                     }
                 ),
             }

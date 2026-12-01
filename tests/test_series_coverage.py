@@ -111,3 +111,46 @@ def test_unread_job_counts_make_a_workflows_day_partial() -> None:
         )
         assert _coverage(store, "workflows") == "NNCCCPCCCC"
         assert _coverage(store, "workflow_outcomes") == "NNCCCCCCCC"
+
+
+def test_unread_reviews_hold_overlapping_days_partial() -> None:
+    from github_statistics.config import Config, Target
+    from github_statistics.config.models import Metrics, Window
+    from github_statistics.series import build_series
+    from github_statistics.store import Enrichment, Item
+
+    def item(number: int, created: int, updated: int, kind: str = "pr") -> Any:
+        return Item(
+            repo="acme/b",
+            number=number,
+            node_id=f"PR_{number}",
+            kind=kind,
+            created_at=_at(created),
+            closed_at=None,
+            merged_at=None,
+            author="alice",
+            author_type="User",
+            updated_at=_at(updated),
+        )
+
+    target = Target("acme")
+    config = Config(
+        targets=(target,), window=Window(days=10), metrics=Metrics(reviews=True)
+    )
+    with _store() as store:
+        store.add_coverage("acme/a", "pull_requests", _day(1), _day(10))
+        store.add_coverage("acme/b", "pull_requests", _day(1), _day(9))
+        store.upsert_items(
+            [item(1, 5, 7), item(2, 2, 3), item(3, 8, 9, kind="issue"), item(4, 9, 9)]
+        )
+        store.mark_enriched(
+            [
+                Enrichment("acme/b", 1, None, None, None, None, _at(6)),
+                Enrichment("acme/b", 4, None, None, None, None, _at(9, 18)),
+            ]
+        )
+        series = build_series(store, config, target, until=UNTIL)
+    grades = "".join(str(grade)[0].upper() for grade in series.coverage["reviews"])
+    # 1-2: nothing in scope; 3: PR 2 unread; 5-7: PR 1 changed since read;
+    # 10: b uncovered.
+    assert grades == "NNPCPPPCCP"

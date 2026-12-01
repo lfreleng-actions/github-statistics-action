@@ -585,6 +585,20 @@ async def test_disabled_metrics_skip_their_collectors(
     assert names == {"scope", "members", "enrich_items", "items.start", "items.end"}
 
 
+async def test_reviews_alone_still_list_and_enrich_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reviews come from item enrichment, so the reviews metric reads items."""
+    store = _store()
+    fakes = _Fakes(monkeypatch, _scope("a"))
+
+    config = _config(pull_requests=False, issues=False, workflows=False, reviews=True)
+    await _collect(store, config)
+
+    names = {call[0] for call in fakes.calls}
+    assert names == {"scope", "members", "enrich_items", "items.start", "items.end"}
+
+
 async def test_reports_unreadable_and_stalled_repositories(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

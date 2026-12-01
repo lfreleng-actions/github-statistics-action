@@ -4,7 +4,8 @@
 
 Every count goes to the author of the item, or to the triggering actor
 of a workflow run; a scheduled run goes to ``org_bot`` and a dynamic
-run to ``external_bot``, both to no login.
+run to ``external_bot``, both to no login. A review goes to its
+reviewer, on the day it was submitted.
 Pure and deterministic: the window end is passed in, and the store is
 the only input besides the configuration.
 """
@@ -31,6 +32,7 @@ from .actors import (
 from .coverage import (
     ISSUES,
     PULL_REQUESTS,
+    REVIEWS,
     WORKFLOW_OUTCOMES,
     WORKFLOWS,
     daily_coverage,
@@ -42,17 +44,22 @@ RUNS = "runs"
 JOBS = "jobs"
 SUCCEEDED = "succeeded"
 FAILED = "failed"
+APPROVED = "approved"
+CHANGES_REQUESTED = "changes_requested"
 
 SERIES: dict[str, tuple[str, str]] = {
     PULL_REQUESTS: (OPENED, CLOSED),
     ISSUES: (OPENED, CLOSED),
     WORKFLOWS: (RUNS, JOBS),
     WORKFLOW_OUTCOMES: (SUCCEEDED, FAILED),
+    REVIEWS: (APPROVED, CHANGES_REQUESTED),
 }
 SUCCESS_CONCLUSIONS = frozenset({"success"})
 FAILURE_CONCLUSIONS = frozenset({"failure", "startup_failure", "timed_out"})
 _ITEM_KINDS = {PULL_REQUESTS: "pr", ISSUES: "issue"}
 _ITEM_COLUMNS = {OPENED: "created_at", CLOSED: "closed_at"}
+# The review state each reviews series counts; other states count in neither.
+_REVIEW_STATES = {APPROVED: "APPROVED", CHANGES_REQUESTED: "CHANGES_REQUESTED"}
 # The class of a run of each automation event, whatever its actor.
 AUTOMATION_CLASSES: dict[str, ActorClass] = {
     SCHEDULE_EVENT: ActorClass.ORG_BOT,
@@ -151,6 +158,7 @@ def _enabled(config: Config) -> list[str]:
         ISSUES: flags.issues,
         WORKFLOWS: flags.workflows,
         WORKFLOW_OUTCOMES: flags.workflow_outcomes,
+        REVIEWS: flags.reviews,
     }
     return [metric for metric, on in enabled.items() if on]
 
@@ -168,6 +176,17 @@ def _count_items(
             actor_class = counter.classify(row.login, row.account_type)
             if actor_class is not None:
                 counter.add(metric, series, actor_class, row.day, row.count)
+
+
+def _count_reviews(store: Store, counter: _Counter, days: tuple[date, ...]) -> None:
+    """Fill the approved and changes requested vectors, by reviewer."""
+    for series in SERIES[REVIEWS]:
+        counter.start(REVIEWS, series)
+        rows = store.review_day_counts(_REVIEW_STATES[series], days[0], days[-1])
+        for row in rows:
+            actor_class = counter.classify(row.login, row.account_type)
+            if actor_class is not None:
+                counter.add(REVIEWS, series, actor_class, row.day, row.count)
 
 
 def _count_runs(
@@ -223,6 +242,8 @@ def build_series(
         if metric in metrics:
             _count_items(store, counter, metric, days)
     _count_runs(store, counter, metrics, days)
+    if REVIEWS in metrics:
+        _count_reviews(store, counter, days)
     scope = [store.in_scope(day) for day in days]
     return TargetSeries(
         owner=target.owner,

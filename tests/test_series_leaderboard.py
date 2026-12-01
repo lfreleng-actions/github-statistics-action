@@ -495,3 +495,45 @@ def test_repository_table_reads_window_wide_coverage_once(
         assert table[repo].coverage["workflows"] == complete / 10
     assert table["acme/a"].coverage["workflows"] == 0.7
     assert table["acme/b"].coverage["workflows"] == 0.6
+
+
+def test_repository_table_holds_review_shares_until_reviews_are_read() -> None:
+    from dataclasses import replace
+
+    from github_statistics.collect import PULL_REQUESTS_METRIC
+    from github_statistics.config.models import Metrics
+    from github_statistics.series.coverage import daily_coverage
+    from github_statistics.series.daily import window
+    from github_statistics.store import Enrichment
+
+    config = replace(_config(), metrics=Metrics(reviews=True))
+    with _store() as store:
+        store.enter_scope("acme/b", _day(1))
+        for repo in ("acme/a", "acme/b"):
+            store.add_coverage(repo, PULL_REQUESTS_METRIC, _day(1), _day(10))
+        store.upsert_items(
+            [
+                _item(1, updated_at=_at(3)),
+                _item(2, repo="acme/b", created_at=_at(5), updated_at=_at(6)),
+            ]
+        )
+        # acme/b's pull request changed after its reviews were read.
+        store.mark_enriched([Enrichment("acme/b", 2, None, None, None, None, _at(5))])
+        days = window(10, UNTIL)
+        for repo in ("acme/a", "acme/b"):
+            grades = daily_coverage(store, "acme", ["reviews"], days, [[repo]] * 10)
+            complete = sum(grade.value == "complete" for grade in grades["reviews"])
+            assert _table(store, config)[repo].coverage["reviews"] == complete / 10
+        table = _table(store, config)
+        assert table["acme/a"].coverage["reviews"] == 0.8
+        assert table["acme/b"].coverage["reviews"] == 0.8
+        assert table["acme/a"].coverage["pull_requests"] == 1.0
+        store.mark_enriched(
+            [
+                Enrichment("acme/a", 1, None, None, None, None, _at(4)),
+                Enrichment("acme/b", 2, None, None, None, None, _at(7)),
+            ]
+        )
+        table = _table(store, config)
+    assert table["acme/a"].coverage["reviews"] == 1.0
+    assert table["acme/b"].coverage["reviews"] == 1.0

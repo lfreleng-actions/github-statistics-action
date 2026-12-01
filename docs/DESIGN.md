@@ -40,9 +40,7 @@ Goals, in priority order:
    data show as gaps, never as zeros; failures reach Slack.
 
 Non-goals for the first release: Gerrit or Jenkins sources, per-user
-pages, commit metrics, review charts (the tool collects reviews and shows
-in the leaderboards from the start, §6.3 and §7.4, but get no chart of
-their own until phase 6), and interactive (WebGL) charts. §8.1 and §13
+pages, commit metrics, and interactive (WebGL) charts. §8.1 and §13
 name some of these as later work.
 
 ## 2. Audit of the repositories in context
@@ -1347,6 +1345,8 @@ repositories in scope each day, and the unclassified bots (§7.1).
 | `workflows`         | `runs`                 | the run's `created_at`                 | the triggering actor |
 | `workflows`         | `jobs`                 | the run's `created_at`, summing `jobs` | the triggering actor |
 | `workflow_outcomes` | `succeeded` / `failed` | the run's `created_at`                 | the triggering actor |
+| `reviews`           | `approved`             | the review's `submitted_at`            | the reviewer         |
+| `reviews`           | `changes_requested`    | the review's `submitted_at`            | the reviewer         |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -1354,8 +1354,17 @@ Every count goes to the item's author (§6.2): a member's pull request
 merged on 3 March counts as closed for members on 3 March, whoever
 pressed the button. `succeeded` is the conclusion `success`; `failed`
 is `failure`, `startup_failure` or `timed_out`; other conclusions count
-in neither. The store holds an item's latest state, so a reopened item
-counts as closed again when, and on the day, it closes again.
+in neither. `approved` and `changes_requested` count reviews in the
+states `APPROVED` and `CHANGES_REQUESTED`; `COMMENTED` and `DISMISSED`
+reviews count in neither, since Copilot's and the review bots' comment
+reviews would swamp the pair, and stay in `reviews.json` and the
+leaderboard. The classifier places a bot reviewer as it places any
+other actor, so its reviews count in `all` and in its own class.
+`reviews` is off by default (`metrics.reviews`); turning it on runs
+the item listing and enrichment that read reviews (§6.3) even with
+both item metrics off. The store holds an item's latest state, so a
+reopened item counts as closed again when, and on the day, it closes
+again.
 
 **Scheduled and dynamic runs are automation, not a person's work.**
 GitHub reports a scheduled run's triggering actor as whoever last
@@ -1385,8 +1394,9 @@ once per distinct actor rather than once per row.
 
 Coverage, per metric and day: **complete** when every repository in
 scope that day has coverage over it for that metric (`runs` coverage
-for both workflow metrics), **partial** when some do, **none** when
-none does or no repository is in scope. Two rules override it:
+for both workflow metrics, `pull_requests` coverage for `reviews`),
+**partial** when some do, **none** when none does or no repository is
+in scope. Three rules override it:
 
 - **Runs horizon.** A day before the oldest run stored for the owner is
   `none` for `workflows` and `workflow_outcomes`, whatever the coverage
@@ -1398,6 +1408,12 @@ none does or no repository is in scope. Two rules override it:
   as gaps, not as low job counts. A run that has not concluded does
   not hold its day back: it counts as a run and adds no jobs until the
   collector reads its count.
+- **Unread reviews.** A day *D* is at best `partial` for `reviews`
+  while a pull request of a repository in scope, with `created_at` on
+  or before *D* and `updated_at` on or after *D*, has reviews the
+  collector has not yet read (`reviews_read_at` null or older than
+  `updated_at`, as §6.3 selects for enrichment). Those are the days
+  whose reviews could still change.
 
 Partial and none become gap columns (§8.3); the page footer states the
 count. A repository whose item sync is `unfinished` (§6.2) leaves the
@@ -1497,8 +1513,9 @@ back row first.
 
 Per day: the larger of the two values goes to the back row and the
 smaller to the front; on a tie, the series configured as `back_on_tie`
-(default: "closed", "jobs") goes to the back. Colours belong to the
-series, never to the row, so a swap is visible as a colour swap.
+(default: "closed", "jobs", "changes_requested") goes to the back.
+Colours belong to the series, never to the row, so a swap is visible
+as a colour swap.
 
 Composition:
 
@@ -1517,9 +1534,10 @@ Composition:
   scope rule in words.
 - Default palette: Okabe–Ito pairs, colour-blind safe and distinct when
   swapped: opened `#0072B2` / closed `#E69F00`; runs `#009E73` / jobs
-  `#CC79A7`; succeeded `#009E73` / failed `#D55E00`. Overridable per
-  series in `render.palette`, whose keys are these six series names;
-  any other key fails validation.
+  `#CC79A7`; succeeded `#009E73` / failed `#D55E00`; approved
+  `#56B4E9` / changes requested `#F0E442`. Overridable per series in
+  `render.palette`, whose keys are these eight series names; any other
+  key fails validation.
 - Typography from matplotlib's bundled DejaVu Sans, so output is
   identical on every platform with no font download.
 
@@ -1582,13 +1600,16 @@ Under `<output>/<owner>/`, with hyphens for underscores in file names
   593,878 bytes.
 
 Pull requests and issues draw opened and closed, workflows runs and
-jobs, workflow outcomes succeeded and failed. On a tie the back row
-defaults to closed for both item metrics, jobs for workflows and
-failed for workflow outcomes (`back_on_tie`). The metric's coverage
-goes to the renderer unchanged. The text reads:
+jobs, workflow outcomes succeeded and failed, reviews approved and
+changes requested. On a tie the back row defaults to closed for both
+item metrics, jobs for workflows, failed for workflow outcomes and
+changes requested for reviews (`back_on_tie`). The metric's coverage
+goes to the renderer unchanged. Series names read with spaces for
+underscores in the legend and subtitle. The text reads:
 
 - title: `<owner> — pull requests per day` (`issues per day`,
-  `workflow runs and jobs per day`, `workflow outcomes per day`), with
+  `workflow runs and jobs per day`, `workflow outcomes per day`,
+  `pull request reviews per day`), with
   `<owner>/<repo>` for a target that selects one repository;
 - subtitle: `<N> days to <until> (UTC) · <R> repositories · <view> ·
   <first> vs <second>`, where `R` counts the repositories in scope on
@@ -1638,8 +1659,8 @@ The landing card gives, for the window, pull requests opened and merged
 count; the leaderboard leaves those out), issues opened and closed,
 workflow runs and jobs, and the repositories in scope on the last day. A
 total of a metric with any partial day in the window reads `at least N`,
-and so do the pull request and issue totals while some repository in
-scope is mid-sync (§6.2).
+and so do the pull request, issue and review totals while some
+repository in scope is mid-sync (§6.2).
 Jobs, while some concluded run in the window has no job count yet
 (§6.4), read `N (counted for X of Y runs)`, X and Y the concluded runs
 with a job count and every concluded run, among the runs the total
@@ -1653,9 +1674,12 @@ the target page give one coverage line per charted metric, `Pull
 requests: 365 of 365 days complete`. For a run metric the count leaves
 out the days before the runs horizon, which can never be complete, and
 says so: `Workflows: 0 of 324 days complete (41 days before GitHub's run
-history)`. While some repository in scope is mid-sync, the `Pull
-requests` and `Issues` lines add `(N repositories mid-sync; their
-figures may mix two reads)`. A target page has a section per charted
+history)`. With `metrics.reviews` on, the line for reviews reads
+`Reviews: 360 of 365 days complete`, and its chart's `alt` text gives
+the approved and changes requested totals. While some repository in
+scope is mid-sync, the `Pull
+requests`, `Issues` and `Reviews` lines add `(N repositories mid-sync;
+their figures may mix two reads)`. A target page has a section per charted
 metric with one tab per view, built from radio inputs and CSS so it works without
 JavaScript; each tab shows the 1920-px derivative with its size,
 descriptive `alt` text and a link to the master, and every image but the
@@ -2157,7 +2181,8 @@ and nothing published lets a reader infer it.
     "pull_requests": true,
     "issues": true,
     "workflows": true,
-    "workflow_outcomes": false
+    "workflow_outcomes": false,
+    "reviews": false
   },
   "classes": ["all", "member", "external", "org_bot", "external_bot"],
   "render": {
@@ -2169,7 +2194,8 @@ and nothing published lets a reader infer it.
     "back_on_tie": {
       "pull_requests": "closed",
       "issues": "closed",
-      "workflows": "jobs"
+      "workflows": "jobs",
+      "reviews": "changes_requested"
     }
   },
   "contributors": { "top_n": 100, "columns": [] },

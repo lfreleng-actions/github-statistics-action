@@ -772,3 +772,19 @@ def test_site_command_gives_plain_jobs_when_only_ignored_runs_lack_counts(
     assert result.exit_code == 0, result.output
     text = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert "<dt>Jobs</dt><dd>3</dd>" in text
+
+
+def test_reviews_read_as_lower_bounds_while_mid_sync() -> None:
+    from types import SimpleNamespace
+
+    from github_statistics.render.model import Coverage
+    from github_statistics.site.coverage import coverage_lines, figure
+
+    complete = (Coverage.COMPLETE,) * 3
+    series = SimpleNamespace(days=(), coverage={"reviews": complete})
+    site: Any = SimpleNamespace(
+        series=series, mid_sync=2, runs_horizon=None, job_runs=None
+    )
+    note = " (2 repositories mid-sync; their figures may mix two reads)"
+    assert coverage_lines(site) == [("Reviews", f"3 of 3 days complete{note}")]
+    assert figure(site, "reviews", 4, "approved") == "at least 4 approved"

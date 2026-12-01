@@ -54,6 +54,13 @@ _METRICS = (
         "failed",
         "failed",
     ),
+    _Metric(
+        "reviews",
+        "pull request reviews per day",
+        "approved",
+        "changes_requested",
+        "changes_requested",
+    ),
 )
 
 VIEW_LABELS = {
@@ -130,13 +137,18 @@ def _footer(coverage: Sequence[Coverage], now: datetime) -> str:
     return " · ".join(parts)
 
 
+def _words(key: str) -> str:
+    """A series name in words: ``changes requested`` for ``changes_requested``."""
+    return key.replace("_", " ")
+
+
 def _series(
     series: TargetSeries, config: Config, metric: str, key: str, view: str
 ) -> Series:
     """One series of a chart, coloured by the palette or its override."""
     return Series(
         key=key,
-        label=key.capitalize(),
+        label=_words(key).capitalize(),
         colour=config.render.palette.get(key) or series_colour(key),
         values=series.values(metric, key, view),
     )
@@ -153,7 +165,7 @@ def render_target(
     """Render every chart of ``target`` under ``out_dir`` and return them in order.
 
     Metrics run in a fixed order (pull requests, issues, workflows,
-    workflow outcomes), each over the views in ``config.classes``. A
+    workflow outcomes, reviews), each over the views in ``config.classes``. A
     metric off in ``config.metrics`` renders nothing; a view with no
     events still renders. With ``render.svg`` on, each chart is also
     written as ``<metric>-<class>.svg`` beside its master. A width in
@@ -191,7 +203,7 @@ def render_target(
                         window,
                         repositories,
                         VIEW_LABELS[view],
-                        f"{metric.first} vs {metric.second}",
+                        f"{_words(metric.first)} vs {_words(metric.second)}",
                     )
                 ),
                 footer=footer,

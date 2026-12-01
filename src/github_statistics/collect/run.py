@@ -328,6 +328,8 @@ async def collect(
     start = end - DAY * (config.window.days - 1)
     metrics = config.metrics
     enabled = [f.name for f in dataclasses.fields(metrics) if getattr(metrics, f.name)]
+    # Reviews are read by item enrichment, so they need the item listing too.
+    items = metrics.pull_requests or metrics.issues or metrics.reviews
     steps = Steps(transport)
     dropped: dict[str, str] = {}
     keys: list[str] = []
@@ -374,7 +376,7 @@ async def collect(
                 keys,
                 start,
                 now,
-                items=metrics.pull_requests or metrics.issues,
+                items=items,
                 runs=metrics.workflows or metrics.workflow_outcomes,
                 jobs=metrics.workflows,
             )
@@ -382,14 +384,14 @@ async def collect(
 
     coverage, gaps = window_coverage(store, owner, enabled, start, end)
     mid_sync: tuple[str, ...] = ()
-    if metrics.pull_requests or metrics.issues:
+    if items:
         mid_sync = tuple(store.unfinished(ITEMS_METRIC, start, end))
         steps.mid_sync(mid_sync)
     thresholds = config.notify.degraded
     lagging = lagging_days(store, owner, enabled, start, end, thresholds.recent_days)
     logged: RunLogEntry | None = None
     if scope is not None:
-        reads = {"items"} if metrics.pull_requests or metrics.issues else set()
+        reads = {"items"} if items else set()
         if metrics.workflows or metrics.workflow_outcomes:
             reads.add("runs")
         read = steps.settled(keys, reads)

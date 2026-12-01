@@ -20,7 +20,14 @@ from ..collect import runs_horizon
 from ..config import Config, ResolvedIdentities, Target, resolve_identities
 from ..store import DayRange, Store
 from .actors import ActorClass, classify, public_members
-from .coverage import COVERAGE_METRIC, WORKFLOW_OUTCOMES, WORKFLOWS, _covers
+from .coverage import (
+    COVERAGE_METRIC,
+    REVIEWS,
+    WORKFLOW_OUTCOMES,
+    WORKFLOWS,
+    _covers,
+    reviews_unread,
+)
 from .daily import _enabled, window
 
 COLUMNS: tuple[str, ...] = (
@@ -48,14 +55,19 @@ def _complete(
     day: date,
     ranges: Sequence[DayRange],
     horizon: date | None,
-    missing_jobs: set[tuple[str, date]],
+    held: Mapping[str, set[tuple[str, date]]],
 ) -> bool:
-    """Whether `daily_coverage` grades ``day`` complete for ``repo`` alone."""
+    """Whether `daily_coverage` grades ``day`` complete for ``repo`` alone.
+
+    ``held`` maps a metric to the ``(repo, day)`` pairs it grades at
+    best partial: unread job counts for workflows, unread reviews for
+    reviews.
+    """
     if not _covers(ranges, day):
         return False
     if metric in _RUN_METRICS and horizon is not None and day < horizon:
         return False
-    return not (metric == WORKFLOWS and (repo, day) in missing_jobs)
+    return (repo, day) not in held.get(metric, ())
 
 
 @dataclass(frozen=True)
@@ -84,7 +96,8 @@ def build_repositories(
     A repository's coverage share for a metric is the number of window
     days graded ``complete`` for it alone, by the rules of
     `daily_coverage`, over the number of days in the window. The runs
-    horizon and the days missing job counts are read once for all rows.
+    horizon, the days missing job counts and the days awaiting reviews
+    are read once for all rows.
     """
     if identities is None:
         identities = resolve_identities(target, config)
@@ -117,7 +130,9 @@ def build_repositories(
             counts[repo]["jobs"] += jobs
     metrics = _enabled(config)
     horizon = runs_horizon(store, target.owner)
-    missing_jobs = set(store.days_missing_jobs(first, last))
+    held = {WORKFLOWS: set(store.days_missing_jobs(first, last))}
+    if REVIEWS in metrics:
+        held[REVIEWS] = reviews_unread(store, days)
     rows = []
     for repo in repos:
         ranges = {
@@ -136,7 +151,7 @@ def build_repositories(
                         day,
                         ranges[COVERAGE_METRIC[metric]],
                         horizon,
-                        missing_jobs,
+                        held,
                     )
                     for day in in_scope
                 )
