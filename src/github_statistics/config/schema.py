@@ -18,6 +18,7 @@ from jsonschema.exceptions import ValidationError, best_match
 from .models import Degraded, Window
 
 IDENTITY_KEYS = ("org_bots", "external_bots", "members", "member_orgs", "ignore_logins")
+DATED_MEMBERSHIP = "dated_membership"
 CLASS_KEYS = ("all", "member", "external", "org_bot", "external_bot", "humans", "bots")
 CONTRIBUTOR_COLUMNS = ("merged_by", "closed_by")
 PALETTE_KEYS = (
@@ -43,7 +44,10 @@ _STRINGS: dict[str, Any] = {
 _IDENTITIES: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "properties": dict.fromkeys(IDENTITY_KEYS, _STRINGS),
+    "properties": {
+        **dict.fromkeys(IDENTITY_KEYS, _STRINGS),
+        DATED_MEMBERSHIP: {"type": "boolean"},
+    },
 }
 
 _TARGET: dict[str, Any] = {

@@ -277,14 +277,16 @@ src/github_statistics/
                   for reading, failures, $GITHUB_OUTPUT and step
                   summary writers)
   config/         schema.py (jsonschema), models.py (frozen dataclasses),
-                  loader.py (file, variable, XDG default)
+                  loader.py (file, variable, XDG default),
+                  identities.py (identity settings, §7.2)
   client/         transport.py, policy.py, accounting.py, cooldown.py,
                   paging.py, budget.py, errors.py, graphql.py (batched
                   nodes()), runs.py, closers.py
   scope/          resolver.py: targets -> concrete repository list;
                   apply.py: the resolved list -> the store's scope table
   store/          models.py (records), codec.py (rows), schema.py,
-                  base.py (transactions), sqlite.py (Store), paths.py
+                  base.py (transactions), sqlite.py (Store), paths.py,
+                  members.py (public member lists)
   collect/        items.py (issues and pull requests), sync per
                   metric, coverage.py
   series/         daily.py, identity.py, leaderboard.py, coverage.py
@@ -369,6 +371,9 @@ comma-, space- or newline-separated, repeatable; §7.2):
 --member-orgs OWNERS   organisations whose public members count as
                        members (default: the target owner)
 --ignore-logins LOGINS accounts left out of every output
+--dated-membership / --no-dated-membership
+                       count a public member as one on the days of its
+                       membership alone (§7.1; default off)
 ```
 
 Typer callbacks enforce the exclusivity rules (`--include` with
@@ -560,7 +565,11 @@ its first page leaves out, and each one starts unfinished, with no
 watermark and an `oldest` no later than one second before its earliest
 stored `updated_at`, so its next scan rereads every stored item that
 may have changed since; version 2 to 3 adds `sync_state.cursor`, empty;
-version 3 to 4 adds `run_log`, empty)
+version 3 to 4 adds `run_log`, empty; version 4 to 5 keys `members`
+by spell and adds `member_reads`, dating each organisation's first read
+to its earliest stored `first_seen`, an approximation that dates the
+first read too late when every member listed on it has since left, and
+marks the rows first seen that day as the first read's)
 run in order in
 one transaction, which then stamps the new version, so every row stays
 and no cold start follows. A version the code does not know, newer than
@@ -587,8 +596,13 @@ reviews(id PRIMARY KEY, node_id, repo, number, reviewer, reviewer_type,
 runs(id PRIMARY KEY, node_id, repo, workflow_path, event, status,
      conclusion, created_at, actor, actor_type,
      attempt, jobs)                           -- jobs NULL until enriched
--- Public members of each member organisation, as last read.
-members(org, login, first_seen, last_seen)    -- PRIMARY KEY (org, login)
+-- Public members of each member organisation, one row per spell.
+members(org, login, first_seen, last_seen,    -- PRIMARY KEY
+        on_first_read)                        -- (org, login, first_seen);
+                                              -- 1: opened by the first read
+-- Per member organisation (lower-cased): the days of its first and
+-- latest read; a spell whose last_seen is last_read is current.
+member_reads(org, first_read, last_read)
 -- Per repository, per metric: how far the sync got.
 sync_state(repo, metric, watermark, etag, oldest, last_sync_at,
            swept_to,                          -- runs: last full re-read
@@ -1237,12 +1251,18 @@ Classification runs in this order, first match wins:
 **Membership.** The tool uses public membership and nothing else. Each
 run reads every page of `GET /orgs/{org}/public_members` for every
 organisation in
-`member_orgs` and stores the logins with first- and last-seen dates;
-the endpoint needs no permission and gives every caller the same list.
-The classifier matches organisation names whatever their case, as
-GitHub does, so a `member_orgs` entry `ACME` reads the members stored
-for `acme`, and a refresh under any spelling replaces the list stored
-under every other.
+`member_orgs` and stores each spell of each login on the list with
+its first- and last-seen dates, and the day of each organisation's
+first and latest read; the endpoint needs no permission and gives
+every caller the same list. A login that leaves the list keeps its
+rows, and one that returns gains a new spell; the store records the
+days and never why a login left. The current members are those the
+latest read listed. The classifier matches organisation names whatever
+their case, as GitHub does, so a `member_orgs` entry `ACME` reads the
+members stored for `acme`, and a refresh under any spelling replaces
+the current list stored under every other.
+Logins match whatever their case too, so a login the list shows under
+a new spelling keeps its spell.
 A read that fails keeps the list stored for that organisation, and
 a spent budget stops the reads, keeping every list not yet read. For a
 target owned by a user, the owner's own name in `member_orgs` makes no
@@ -1271,10 +1291,21 @@ classifier counts the target owner and each name in `member_orgs` as a
 member itself, which for an organisation changes nothing, since an
 organisation never acts on its own account.
 
-The classifier applies membership as it stands today to the whole window: someone
-who joined this year counts as a member for last year's work too. The
-stored first-seen dates allow a dated mode later, outside the first
-release.
+By default the classifier applies membership as it stands today to the
+whole window: someone who joined this year counts as a member for last
+year's work too, and someone who left counts as external for every
+day. With `dated_membership` on (§7.2), a public member counts as a
+member on the days of a spell and on no others: a login the organisation's first
+read listed is a member from the start of the window, since the store
+cannot say when it joined; one first seen on a later read is a member
+from that day; and one that leaves the list stops being a member the
+day after the last read that listed it, even when the next read came
+later, until it returns. The store keeps each spell,
+not one span from first to last sight, so the days between two spells
+count as external. The explicit `members`, the target owner and each
+name in `member_orgs` stay members on every day. The daily series and
+the data export class each act by its day; the contributor table
+(§7.4) has one class per row.
 
 ### 7.2 Configuring identities
 
@@ -1283,15 +1314,20 @@ following GSR's configuration model:
 
 <!-- markdownlint-disable MD013 -->
 
-| Key             | Config JSON (`identities.*`) | CLI               | Action input    | Variable the bundled workflow passes |
-| --------------- | ---------------------------- | ----------------- | --------------- | ------------------------------------ |
-| Our bots        | `org_bots`                   | `--org-bots`      | `org_bots`      | `vars.GHS_ORG_BOTS`                  |
-| External bots   | `external_bots`              | `--external-bots` | `external_bots` | `vars.GHS_EXTERNAL_BOTS`             |
-| Extra members   | `members`                    | `--members`       | `members`       | `vars.GHS_MEMBERS`                   |
-| Member orgs     | `member_orgs`                | `--member-orgs`   | `member_orgs`   | `vars.GHS_MEMBER_ORGS`               |
-| Ignored logins  | `ignore_logins`              | `--ignore-logins` | `ignore_logins` | `vars.GHS_IGNORE_LOGINS`             |
+| Key            | Config JSON (`identities.*`) | CLI                  | Action input       | Variable the bundled workflow passes |
+| -------------- | ---------------------------- | -------------------- | ------------------ | ------------------------------------ |
+| Our bots       | `org_bots`                   | `--org-bots`         | `org_bots`         | `vars.GHS_ORG_BOTS`                  |
+| External bots  | `external_bots`              | `--external-bots`    | `external_bots`    | `vars.GHS_EXTERNAL_BOTS`             |
+| Extra members  | `members`                    | `--members`          | `members`          | `vars.GHS_MEMBERS`                   |
+| Member orgs    | `member_orgs`                | `--member-orgs`      | `member_orgs`      | `vars.GHS_MEMBER_ORGS`               |
+| Ignored logins | `ignore_logins`              | `--ignore-logins`    | `ignore_logins`    | `vars.GHS_IGNORE_LOGINS`             |
+| Dated members  | `dated_membership`           | `--dated-membership` | `dated_membership` | `vars.GHS_DATED_MEMBERSHIP`          |
 
 <!-- markdownlint-enable MD013 -->
+
+The bundled workflow does not pass `vars.GHS_DATED_MEMBERSHIP` yet, so
+setting it there changes nothing; until the workflow forwards it, turn
+dated mode on through `identities.dated_membership` in `GHS_CONFIG`.
 
 Precedence, highest first; a level that sets a key **replaces** that
 key's list from the levels below, and a level that says nothing leaves
@@ -1300,8 +1336,8 @@ it alone:
 1. CLI flags, or the action inputs that become them.
 2. `targets[].identities` in the configuration, for that target.
 3. `identities` at the top level of the configuration.
-4. Built-in defaults: empty lists, and `member_orgs` equal to the
-   target owner.
+4. Built-in defaults: empty lists, `member_orgs` equal to the
+   target owner, and `dated_membership` off.
 
 The tool finds the configuration itself as Appendix A describes
 (`--config-data` or the `config` input, `--config`, `$GHS_CONFIG`, then
@@ -1456,9 +1492,13 @@ add the columns `merged_as_merger` (pull requests merged in the window
 by the login) and `closed_as_closer` (issues and pull requests closed
 by it); neither counts in `total`. The class beside a login is
 the public one (§7.1), so the table tells a reader nothing GitHub does
-not already show. Bot classes start hidden behind a one-click toggle
-per class; `contributors.top_n` (default 100, `0` for all) caps the
-rows.
+not already show. With `dated_membership` on, a public member listed
+for part of the window takes the class where most of its window
+activity falls (items opened and closed, reviews, runs, and the merges
+and closes of whichever of these two columns are on, counted by day),
+a tie going to `member`, and the note beneath the table says so.
+Bot classes start hidden behind a one-click toggle per class;
+`contributors.top_n` (default 100, `0` for all) caps the rows.
 
 A second table (`series/repositories.py`) has one row per repository
 in scope on any day of the window: pull requests opened and closed,
@@ -1692,7 +1732,9 @@ about a year. The contributor table starts with the bot classes hidden,
 a checkbox per class showing them; the note beneath it says membership
 means public membership of the `member_orgs` organisations, and names
 the other members §7.1 counts: those the `members` list names, and the
-owner of a target owned by a user. The footer gives the generation date
+owner of a target owned by a user. With `dated_membership` on, it adds
+that membership counts by day and how the table classes a part-window
+member. The footer gives the generation date
 (the date alone, from the caller's clock), the tool version, the window
 and the scope rule in words; for an `include` of exact names the rule
 lists the names and says the `scan_*` toggles do not apply. The landing
@@ -1796,6 +1838,7 @@ pinned older release never receives a flag it does not know:
 | `token`                                                                | Token to read GitHub with (default: the job's `github.token`)             |
 | `days`, `until`                                                        | Window                                                                    |
 | `org_bots`, `external_bots`, `members`, `member_orgs`, `ignore_logins` | Identity lists (§7.2); replace the configured list when set               |
+| `dated_membership`                                                     | `true` or `false` to turn dated membership (§7.1) on or off               |
 | `output_dir`                                                           | Site root (default `site`)                                                |
 | `cache_dir`                                                            | Store root (default `~/.cache/github-statistics`)                         |
 | `budget`                                                               | REST request budget for this run                                          |

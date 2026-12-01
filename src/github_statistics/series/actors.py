@@ -8,7 +8,8 @@ new requests.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
+from datetime import date
 from enum import StrEnum
 
 from ..config import ResolvedIdentities
@@ -16,6 +17,10 @@ from ..store import Store
 
 BOT_SUFFIX = "[bot]"
 BOT_TYPE = "Bot"
+
+# One spell of public membership, first and last day; ``None`` leaves an
+# end open.
+Spell = tuple[date | None, date | None]
 
 
 class ActorClass(StrEnum):
@@ -57,6 +62,7 @@ def classify(
     account_type: str | None,
     identities: ResolvedIdentities,
     public_members: Collection[str],
+    day: date | None = None,
 ) -> ActorClass | None:
     """The class of one actor, or ``None`` when its login is ignored.
 
@@ -65,7 +71,9 @@ def classify(
     the explicit ``members``, ``public_members``, then external. An
     actor GitHub reports without a login (a deleted account) is
     external. ``public_members`` holds normalised logins, as
-    `public_members` returns them.
+    `public_members` returns them; when it maps each to its spells, a
+    login is a member only on a ``day`` inside one, or with no ``day``
+    given, on any day.
     """
     if login is None:
         return ActorClass.EXTERNAL
@@ -78,9 +86,21 @@ def classify(
         return ActorClass.EXTERNAL_BOT
     if account_type == BOT_TYPE:
         return ActorClass.EXTERNAL_BOT
-    if key in _normalised(identities.members.values) or key in public_members:
+    if key in _normalised(identities.members.values):
+        return ActorClass.MEMBER
+    if key in public_members and _member_on(public_members, key, day):
         return ActorClass.MEMBER
     return ActorClass.EXTERNAL
+
+
+def _member_on(public_members: Collection[str], key: str, day: date | None) -> bool:
+    """Whether ``key``, a public member at some time, counts as one on ``day``."""
+    if day is None or not isinstance(public_members, Mapping):
+        return True
+    return any(
+        (first is None or first <= day) and (last is None or day <= last)
+        for first, last in public_members[key]
+    )
 
 
 def is_unclassified(
@@ -99,18 +119,25 @@ def is_unclassified(
 
 def public_members(
     store: Store, identities: ResolvedIdentities, *, owner: str
-) -> frozenset[str]:
+) -> frozenset[str] | dict[str, tuple[Spell, ...]]:
     """The normalised public members of every organisation in ``member_orgs``.
 
     ``owner``, the target's owner, and each name in ``member_orgs`` count
     as members too: an organisation never acts on its own, and for a
     target owned by a user the owner, who has no member list, is a
     member whatever ``member_orgs`` holds (design §7.1). Organisation
-    names match whatever their case.
+    names match whatever their case. Undated, these are the logins each
+    latest read listed; with ``dated_membership`` on, every login ever
+    listed, mapped to its spells for `classify`.
     """
     orgs = identities.member_orgs.values
-    stored = store.member_logins(orgs)
-    return _normalised((owner, *orgs)) | _normalised(stored)
+    always = _normalised((owner, *orgs))
+    if not identities.dated_membership:
+        return always | _normalised(store.member_logins(orgs))
+    spells: dict[str, list[Spell]] = {key: [(None, None)] for key in always}
+    for login, first, last in store.member_spells(orgs):
+        spells.setdefault(normalise(login), []).append((first, last))
+    return {key: tuple(found) for key, found in spells.items()}
 
 
 def unclassified_bots(store: Store, identities: ResolvedIdentities) -> list[str]:

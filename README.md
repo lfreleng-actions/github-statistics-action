@@ -88,6 +88,7 @@ commas, spaces or newlines between items.
 | `members`          | Humans counted as members; replaces the configured list                          |
 | `member_orgs`      | Organisations whose public members count; replaces the configured list           |
 | `ignore_logins`    | Accounts left out of every output; replaces the configured list                  |
+| `dated_membership` | `true` or `false`: count a public member on the days of its membership alone     |
 | `tool_version`     | `github-statistics` release to run instead of the runtime pin                    |
 | `use_local_source` | `true` to run the action's own source (pull requests always do)                  |
 
@@ -226,21 +227,34 @@ Each identity list is available at every level:
 
 <!-- markdownlint-disable MD013 -->
 
-| Key            | Config JSON (`identities.*`) | CLI               | Action input    | Variable for the action input |
-| -------------- | ---------------------------- | ----------------- | --------------- | ----------------------------- |
-| Our bots       | `org_bots`                   | `--org-bots`      | `org_bots`      | `vars.GHS_ORG_BOTS`           |
-| External bots  | `external_bots`              | `--external-bots` | `external_bots` | `vars.GHS_EXTERNAL_BOTS`      |
-| Extra members  | `members`                    | `--members`       | `members`       | `vars.GHS_MEMBERS`            |
-| Member orgs    | `member_orgs`                | `--member-orgs`   | `member_orgs`   | `vars.GHS_MEMBER_ORGS`        |
-| Ignored logins | `ignore_logins`              | `--ignore-logins` | `ignore_logins` | `vars.GHS_IGNORE_LOGINS`      |
+| Key            | Config JSON (`identities.*`) | CLI                  | Action input       | Variable for the action input |
+| -------------- | ---------------------------- | -------------------- | ------------------ | ----------------------------- |
+| Our bots       | `org_bots`                   | `--org-bots`         | `org_bots`         | `vars.GHS_ORG_BOTS`           |
+| External bots  | `external_bots`              | `--external-bots`    | `external_bots`    | `vars.GHS_EXTERNAL_BOTS`      |
+| Extra members  | `members`                    | `--members`          | `members`          | `vars.GHS_MEMBERS`            |
+| Member orgs    | `member_orgs`                | `--member-orgs`      | `member_orgs`      | `vars.GHS_MEMBER_ORGS`        |
+| Ignored logins | `ignore_logins`              | `--ignore-logins`    | `ignore_logins`    | `vars.GHS_IGNORE_LOGINS`      |
+| Dated members  | `dated_membership`           | `--dated-membership` | `dated_membership` | `vars.GHS_DATED_MEMBERSHIP`   |
 
 <!-- markdownlint-enable MD013 -->
 
 A level that sets a key replaces that key's list from the levels
 below it. Precedence, highest first: command line flags and the action
 inputs that become them; `targets[].identities` for that target;
-top-level `identities`; the built-in defaults, which are empty lists
-and `member_orgs` equal to the target owner.
+top-level `identities`; the built-in defaults, which are empty lists,
+`member_orgs` equal to the target owner and `dated_membership` off.
+
+By default the members listed today count as members for the whole
+window. `dated_membership` counts a public member on the days the
+organisation's public list held it and on no others, with one
+exception: a login listed on the organisation's first read counts from
+the start of the window, not from that read's day, since the store
+knows nothing earlier. A first read on 3 March still counts that
+login's activity on 1 March as a member's. A login that first appears
+on a later read counts from that day, and every login stops counting
+the day after its last appearance on the list. A login listed on
+5 March and missing from the next read on 7 March counts as external
+on 6 March: membership does not extend through the gap between reads.
 
 ## Secrets and variables
 
@@ -263,6 +277,7 @@ organisation, and the nearest one of a name wins:
 | `GHS_MEMBERS`               | Variable           | Feeds the `members` input                                                       |
 | `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                                   |
 | `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                                 |
+| `GHS_DATED_MEMBERSHIP`      | Variable           | Not passed yet: set `identities.dated_membership` in `GHS_CONFIG`               |
 | `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices                  |
 | `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices                           |
 

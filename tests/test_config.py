@@ -543,7 +543,8 @@ def test_identity_precedence(key: str, highest: str) -> None:
     if "config" in present:
         document["identities"] = {key: values["config"]}
     config = loads(json.dumps(document))
-    cli = Identities(**{key: tuple(values["cli"])}) if "cli" in present else None
+    cli_values: dict[str, Any] = {key: tuple(values["cli"])}
+    cli = Identities(**cli_values) if "cli" in present else None
 
     resolved = getattr(resolve_identities(config.targets[0], config, cli), key)
 
@@ -582,6 +583,32 @@ def test_empty_member_orgs_means_the_owner() -> None:
     resolved = resolve_identities(config.targets[0], config).member_orgs
 
     assert (resolved.values, resolved.source) == (("acme",), "config")
+
+
+def test_dated_membership_is_off_unless_a_level_turns_it_on() -> None:
+    """``dated_membership`` resolves like a list: the highest level setting it wins."""
+    from github_statistics.config import Identities, loads, resolve_identities
+
+    resolve: Any = resolve_identities
+    loose: Any = Identities
+    plain = loads(_raw())
+    config = loads(
+        json.dumps(
+            {
+                "identities": {"dated_membership": True},
+                "targets": [
+                    {"owner": "acme"},
+                    {"owner": "beta", "identities": {"dated_membership": False}},
+                ],
+            }
+        )
+    )
+    acme, beta = config.targets
+
+    assert not resolve(plain.targets[0], plain).dated_membership
+    assert resolve(acme, config).dated_membership
+    assert not resolve(beta, config).dated_membership
+    assert resolve(beta, config, loose(dated_membership=True)).dated_membership
 
 
 def test_resolve_token_reads_the_named_variable() -> None:

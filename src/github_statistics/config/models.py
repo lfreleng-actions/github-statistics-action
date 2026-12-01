@@ -18,13 +18,14 @@ Logins = tuple[str, ...]
 
 @dataclass(frozen=True)
 class Identities:
-    """Identity lists set at one level; ``None`` means the level leaves a key alone."""
+    """Identity settings at one level; ``None`` means the level leaves a key alone."""
 
     org_bots: Logins | None = None
     external_bots: Logins | None = None
     members: Logins | None = None
     member_orgs: Logins | None = None
     ignore_logins: Logins | None = None
+    dated_membership: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -174,10 +175,15 @@ class ResolvedList:
 
 @dataclass(frozen=True)
 class ResolvedIdentities:
-    """The identity lists in force for one target, each with its provenance."""
+    """The identity settings in force for one target, each list with its provenance.
+
+    ``dated_membership`` counts a public member as one only on the days
+    of its membership (design §7.1).
+    """
 
     org_bots: ResolvedList
     external_bots: ResolvedList
     members: ResolvedList
     member_orgs: ResolvedList
     ignore_logins: ResolvedList
+    dated_membership: bool = False

@@ -113,7 +113,7 @@ def test_public_members_read_every_member_org_from_the_store() -> None:
         store.replace_members("others", ["carol"], date(2026, 3, 1))
         identities = _identities(member_orgs=("acme", "friends"))
         members = public_members(store, identities, owner="acme")
-    assert {"alice", "bob"} <= members
+    assert {"alice", "bob"} <= set(members)
     assert "carol" not in members
 
 

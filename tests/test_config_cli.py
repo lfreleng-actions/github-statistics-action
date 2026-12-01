@@ -72,6 +72,23 @@ def test_identity_flag_repeats() -> None:
     assert members["values"] == ["m1", "m2", "m3"]
 
 
+def test_dated_membership_flag_outranks_the_configuration() -> None:
+    """``--no-dated-membership`` turns off what the configuration turns on."""
+    raw = json.dumps(
+        {"identities": {"dated_membership": True}, "targets": [{"owner": "a"}]}
+    )
+
+    shown = [
+        json.loads(_invoke("config", "show", "--config-data", raw, *flag).stdout)
+        for flag in ((), ("--no-dated-membership",))
+    ]
+
+    assert [report["identities"][0]["dated_membership"] for report in shown] == [
+        True,
+        False,
+    ]
+
+
 def test_show_never_prints_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
     """Neither the environment's token nor a token in ``token_env`` is printed."""
     monkeypatch.setenv("GITHUB_TOKEN", SECRET)

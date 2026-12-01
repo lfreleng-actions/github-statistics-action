@@ -9,7 +9,6 @@ counts only on a day its repository was in scope.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import date
 
 from . import codec
@@ -24,6 +23,11 @@ _ITEM_ACTORS = {
     "author": "author_type",
     "merged_by": "merged_by_type",
     "closed_by": "closed_by_type",
+}
+# The day column and filter of each optional contributor-table act.
+_OPTIONAL_ACTS = {
+    "merged_by": ("merged_at", "kind = 'pr'"),
+    "closed_by": ("closed_at", "1"),
 }
 SCHEDULE_EVENT = "schedule"
 DYNAMIC_EVENT = "dynamic"
@@ -277,6 +281,47 @@ class AggregateStore(ActivityStore):
         )
         return [(login, account_type, count) for login, account_type, count in rows]
 
+    def actor_day_counts(
+        self, from_day: date, to_day: date, *, actors: tuple[str, ...] = ()
+    ) -> list[ActorDayCount]:
+        """Every in-scope act per day and actor, for dated membership.
+
+        Items count on the days their author opened and closed them,
+        reviews on the day submitted and runs on the day created,
+        automation left out. ``actors`` adds the optional acts the
+        contributor table shows: ``merged_by`` on the day merged and
+        ``closed_by`` on the day closed.
+        """
+        for actor in actors:
+            if actor not in _OPTIONAL_ACTS:
+                raise ValueError(f"unknown item actor {actor!r}")
+        low, high = codec.day_bounds(from_day, to_day)
+        acts: list[tuple[str, str, str, str, tuple[str, ...]]] = [
+            ("items", "author", "created_at", "1", ()),
+            ("items", "author", "closed_at", "1", ()),
+            ("reviews", "reviewer", "submitted_at", "1", ()),
+            ("runs", "actor", "created_at", f"NOT {_AUTOMATION}", AUTOMATION_EVENTS),
+            *(("items", actor, *_OPTIONAL_ACTS[actor], ()) for actor in actors),
+        ]
+        parts = [
+            f"SELECT substr({column}, 1, 10) AS day, {who} AS login,"
+            f" {who}_type AS login_type FROM {table}"
+            f" WHERE {column} >= ? AND {column} < ? AND {_in_scope(table, column)}"
+            f" AND {extra}"
+            for table, who, column, extra, _ in acts
+        ]
+        params = [value for *_, bound in acts for value in (low, high, *bound)]
+        rows = self._connection.execute(
+            "SELECT day, login, login_type, COUNT(*) FROM ("
+            + " UNION ALL ".join(parts)
+            + ") GROUP BY day, login, login_type ORDER BY day, login, login_type",
+            params,
+        )
+        return [
+            ActorDayCount(codec.parse_day(day), login, account_type, count)
+            for day, login, account_type, count in rows
+        ]
+
     def item_repository_counts(
         self, kind: str, column: str, from_day: date, to_day: date
     ) -> list[tuple[str, str | None, str | None, int]]:
@@ -327,19 +372,3 @@ class AggregateStore(ActivityStore):
             (repo, login, account_type, automation, runs, jobs)
             for repo, login, account_type, automation, runs, jobs in rows
         ]
-
-    def member_logins(self, orgs: Iterable[str]) -> list[str]:
-        """The distinct stored public members of any of ``orgs``, sorted.
-
-        Organisation names match whatever their case, as GitHub's do, so
-        a configured ``ACME`` finds the members stored under ``acme``.
-        """
-        folded = sorted({org.lower() for org in orgs})
-        if not folded:
-            return []
-        rows = self._connection.execute(
-            "SELECT DISTINCT login FROM members"
-            f" WHERE lower(org) IN ({marks(len(folded))}) ORDER BY login",
-            folded,
-        )
-        return [login for (login,) in rows]

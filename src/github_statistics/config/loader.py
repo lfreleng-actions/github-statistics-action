@@ -25,6 +25,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from .identities import dump_identities, identities_from, resolve_identities
 from .models import (
     BackOnTie,
     Budget,
@@ -38,11 +39,10 @@ from .models import (
     Output,
     Render,
     ResolvedIdentities,
-    ResolvedList,
     Target,
     Window,
 )
-from .schema import IDENTITY_KEYS, ConfigError, NoConfigurationError, validate
+from .schema import ConfigError, NoConfigurationError, validate
 
 logger = logging.getLogger(__name__)
 
@@ -162,19 +162,13 @@ def _parse(raw: str) -> dict[str, Any]:
     return data
 
 
-def _logins(data: Mapping[str, Any] | None) -> Identities:
-    """Build an `Identities`, keeping absent keys as ``None``."""
-    data = data or {}
-    return Identities(**{key: tuple(data[key]) for key in IDENTITY_KEYS if key in data})
-
-
 def _target(data: Mapping[str, Any]) -> Target:
     """Build a `Target` from its validated document."""
     values = dict(data)
     for key in ("include", "exclude"):
         if key in values:
             values[key] = tuple(values[key])
-    values["identities"] = _logins(data.get("identities"))
+    values["identities"] = identities_from(data.get("identities"))
     return Target(**values)
 
 
@@ -203,7 +197,7 @@ def _build(data: Mapping[str, Any]) -> Config:
     degraded = {key: int(value) for key, value in notify.get("degraded", {}).items()}
     return Config(
         targets=tuple(_target(target) for target in data["targets"]),
-        identities=_logins(data.get("identities")),
+        identities=identities_from(data.get("identities")),
         window=Window(**data.get("window", {})),
         metrics=Metrics(**data.get("metrics", {})),
         render=_render(data.get("render", {})),
@@ -382,36 +376,6 @@ def resolve(
     return Resolution(config, source, location, overrides.identities)
 
 
-def resolve_identities(
-    target: Target, config: Config, cli: Identities | None = None
-) -> ResolvedIdentities:
-    """Resolve each identity list for ``target`` (design §7.2).
-
-    Per key, the highest level that sets it wins and replaces the lists
-    below: the command line, the target's ``identities``, the top-level
-    ``identities``, then the default. Lists default to empty;
-    ``member_orgs`` defaults to, and when empty means, the target owner.
-    """
-    levels = (
-        ("cli", cli or Identities()),
-        ("target", target.identities),
-        ("config", config.identities),
-    )
-    resolved: dict[str, ResolvedList] = {}
-    for key in IDENTITY_KEYS:
-        values: tuple[str, ...] = ()
-        source = "default"
-        for name, identities in levels:
-            value = getattr(identities, key)
-            if value is not None:
-                values, source = value, name
-                break
-        if key == "member_orgs" and not values:
-            values = (target.owner,)
-        resolved[key] = ResolvedList(tuple(values), source)
-    return ResolvedIdentities(**resolved)
-
-
 def resolve_token(target: Target, env: Mapping[str, str] | None = None) -> str | None:
     """The token for ``target`` from the variable it names, or ``None`` if unset."""
     return _env(env).get(target.token_env) or None
@@ -424,11 +388,7 @@ def dump(value: Any) -> Any:
     loads back to an equal model.
     """
     if isinstance(value, Identities):
-        return {
-            key: list(getattr(value, key))
-            for key in IDENTITY_KEYS
-            if getattr(value, key) is not None
-        }
+        return dump_identities(value)
     if is_dataclass(value) and not isinstance(value, type):
         return {item.name: dump(getattr(value, item.name)) for item in fields(value)}
     if isinstance(value, Mapping):

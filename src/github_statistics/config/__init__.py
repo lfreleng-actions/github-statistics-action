@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from .identities import resolve_identities
 from .loader import (
     Overrides,
     Resolution,
@@ -12,7 +13,6 @@ from .loader import (
     load_file,
     loads,
     resolve,
-    resolve_identities,
     resolve_token,
 )
 from .models import Config, Identities, ResolvedIdentities, Target

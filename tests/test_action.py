@@ -36,6 +36,7 @@ INPUTS = {
     "members",
     "member_orgs",
     "ignore_logins",
+    "dated_membership",
     "tool_version",
     "use_local_source",
 }
@@ -220,3 +221,42 @@ def test_max_minutes_reaches_the_tool_only_when_set(tmp_path: Path) -> None:
     assert args[args.index("--max-minutes") + 1] == "45"
     assert bare.returncode == 0, bare.stdout + bare.stderr
     assert "--max-minutes" not in (unset / "args").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("value", "flag", "other"),
+    [
+        ("true", "--dated-membership", "--no-dated-membership"),
+        ("false", "--no-dated-membership", "--dated-membership"),
+    ],
+)
+def test_dated_membership_reaches_the_tool_as_its_flag(
+    tmp_path: Path, value: str, flag: str, other: str
+) -> None:
+    """``dated_membership`` passes its own flag and never the opposite one."""
+    result = _run_script(tmp_path, GHSA_DATED_MEMBERSHIP=value)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert flag in args
+    assert other not in args
+
+
+def test_dated_membership_unset_passes_no_flag(tmp_path: Path) -> None:
+    """Empty ``dated_membership`` leaves the configuration to decide."""
+    result = _run_script(tmp_path, GHSA_DATED_MEMBERSHIP="")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert "--dated-membership" not in args
+    assert "--no-dated-membership" not in args
+
+
+@pytest.mark.parametrize("value", ["yes", "True", "1"])
+def test_dated_membership_refuses_another_value(tmp_path: Path, value: str) -> None:
+    """Any value but ``true``, ``false`` or empty fails before the tool runs."""
+    result = _run_script(tmp_path, GHSA_DATED_MEMBERSHIP=value)
+
+    assert result.returncode == 1
+    assert "dated_membership must be 'true' or 'false'" in result.stdout
+    assert not (tmp_path / "args").exists()

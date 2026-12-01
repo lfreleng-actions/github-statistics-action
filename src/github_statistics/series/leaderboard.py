@@ -10,7 +10,7 @@ The two forms of a bot login, ``name`` and ``name[bot]``, share a row.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
@@ -46,6 +46,7 @@ _PRECEDENCE = (
     ActorClass.MEMBER,
     ActorClass.EXTERNAL,
 )
+_HUMAN = (ActorClass.MEMBER, ActorClass.EXTERNAL)
 
 # The authored columns: item kind, timestamp column and whether only unmerged count.
 _AUTHORED_QUERIES = {
@@ -100,11 +101,18 @@ def display_login(
 class _Board:
     """Counts per normalised login, with every form, class and type seen for each."""
 
-    def __init__(self, identities: ResolvedIdentities, members: frozenset[str]) -> None:
-        """Start empty; classes resolve once per ``(login, type)``."""
+    def __init__(
+        self,
+        identities: ResolvedIdentities,
+        members: Collection[str],
+        day: date | None = None,
+    ) -> None:
+        """Start empty; classes resolve once per ``(login, type)``, on ``day``."""
         self._identities = identities
         self._members = members
+        self._day = day
         self._classes: dict[tuple[str, str | None], ActorClass | None] = {}
+        self.member_lead: dict[str, int] = {}
         self.forms: dict[str, set[str]] = {}
         self.seen: dict[str, set[ActorClass]] = {}
         self.bots: set[str] = set()
@@ -118,7 +126,7 @@ class _Board:
         pair = (login, account_type)
         if pair not in self._classes:
             self._classes[pair] = classify(
-                login, account_type, self._identities, self._members
+                login, account_type, self._identities, self._members, self._day
             )
         actor_class = self._classes[pair]
         if actor_class is None:
@@ -130,6 +138,33 @@ class _Board:
             self.bots.add(key)
         self.counts.setdefault(key, {})
         return key
+
+    def weigh(
+        self, store: Store, first: date, last: date, columns: tuple[str, ...]
+    ) -> None:
+        """Note, per public member, its activity as a member less that outside.
+
+        A login listed for part of the window is classed by where most of
+        its activity falls, a tie going to member (design §7.4); the
+        merges and closes count when ``columns`` shows them.
+        """
+        if not isinstance(self._members, Mapping):
+            return
+        actors = tuple(
+            actor
+            for column, (_, _, actor) in _OPTIONAL_QUERIES.items()
+            if column in columns
+        )
+        for row in store.actor_day_counts(first, last, actors=actors):
+            if row.login is None or normalise(row.login) not in self._members:
+                continue
+            found = classify(
+                row.login, row.account_type, self._identities, self._members, row.day
+            )
+            if found in _HUMAN:
+                sign = 1 if found is ActorClass.MEMBER else -1
+                key = normalise(row.login)
+                self.member_lead[key] = self.member_lead.get(key, 0) + sign * row.count
 
     def add(
         self, login: str | None, account_type: str | None, column: str, count: int
@@ -160,6 +195,9 @@ class _Board:
             values = {column: counted.get(column, 0) for column in columns}
             values[TOTAL] = sum(counted.get(column, 0) for column in SUMMED)
             actor_class = next(c for c in _PRECEDENCE if c in self.seen[key])
+            if key in self.member_lead and actor_class in _HUMAN:
+                member = self.member_lead[key] >= 0
+                actor_class = ActorClass.MEMBER if member else ActorClass.EXTERNAL
             login = display_login(
                 self.forms[key], self._identities, bot=key in self.bots
             )
@@ -194,7 +232,11 @@ def build_leaderboard(
         identities = resolve_identities(target, config)
     days = window(config.window.days, until)
     first, last = days[0], days[-1]
-    board = _Board(identities, public_members(store, identities, owner=target.owner))
+    board = _Board(
+        identities, public_members(store, identities, owner=target.owner), last
+    )
+    columns = leaderboard_columns(config)
+    board.weigh(store, first, last, columns)
     for column, (kind, field, unmerged) in _AUTHORED_QUERIES.items():
         for login, account_type, count in store.item_actor_counts(
             kind, field, first, last, unmerged=unmerged
@@ -207,7 +249,6 @@ def build_leaderboard(
         board.add_distinct(login, account_type, PRS_REVIEWED, (repo, number))
     for login, account_type, count in store.run_actor_counts(first, last):
         board.add(login, account_type, RUNS_TRIGGERED, count)
-    columns = leaderboard_columns(config)
     for column, (optional_kind, field, actor) in _OPTIONAL_QUERIES.items():
         if column in columns:
             for login, account_type, count in store.item_actor_counts(
