@@ -71,12 +71,21 @@ def _reviews(document: Mapping[str, Any]) -> Table:
 
 
 def tables(documents: Mapping[str, Any]) -> Iterator[tuple[str, Table]]:
-    """Each CSV table, by file stem, built from the export documents."""
+    """Each CSV table, by file stem, built from the export documents.
+
+    A table whose document is absent, as on a repository page (§8.5), is
+    left out.
+    """
     yield "series", _series(documents["series"])
     yield "coverage", _coverage(documents["series"])
-    yield "contributors", _contributors(documents["contributors"])
-    yield "repositories", _repositories(documents["repositories"])
-    yield "reviews", _reviews(documents["reviews"])
+    builders = {
+        "contributors": _contributors,
+        "repositories": _repositories,
+        "reviews": _reviews,
+    }
+    for name, build in builders.items():
+        if name in documents:
+            yield name, build(documents[name])
 
 
 def write_csv(documents: Mapping[str, Any], directory: Path) -> list[Path]:

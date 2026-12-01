@@ -286,7 +286,11 @@ def test_clears_each_targets_charts_and_data_alone(
     """Stale charts and data go before a target is written; nothing else does."""
     _stages(monkeypatch)
     site = tmp_path / "site"
-    stale = [site / "acme" / "img" / "old.png", site / "acme" / "data" / "old.json"]
+    stale = [
+        site / "acme" / "img" / "old.png",
+        site / "acme" / "data" / "old.json",
+        site / "acme" / "repos" / "gone" / "index.html",
+    ]
     kept = [site / "acme" / "notes.txt", site / "other" / "img" / "x.png"]
     for path in (*stale, *kept):
         path.parent.mkdir(parents=True, exist_ok=True)

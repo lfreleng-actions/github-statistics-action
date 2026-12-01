@@ -39,6 +39,7 @@ from .models import (
     Output,
     Render,
     ResolvedIdentities,
+    Site,
     Target,
     Window,
 )
@@ -72,6 +73,7 @@ class Overrides:
     budget: int | None = None
     max_minutes: int | None = None
     token_env: str | None = None
+    repository_pages: bool | None = None
     identities: Identities = field(default_factory=Identities)
 
 
@@ -206,6 +208,7 @@ def _build(data: Mapping[str, Any]) -> Config:
         output=Output(**data.get("output", {})),
         cache=Cache(**data.get("cache", {})),
         notify=Notify(Degraded(**degraded)),
+        site=Site(**data.get("site", {})),
         **optional,
     )
 
@@ -312,6 +315,7 @@ def _apply(data: Mapping[str, Any], overrides: Overrides) -> dict[str, Any]:
         ("cache", "directory", overrides.cache_dir),
         ("budget", "rest", overrides.budget),
         ("budget", "minutes", overrides.max_minutes),
+        ("site", "repository_pages", overrides.repository_pages),
     )
     for section, key, value in sections:
         if value is not None:

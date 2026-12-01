@@ -5,7 +5,8 @@
 Needs no token and sends no request. Each store opens read-only, as for
 ``export``; a missing or stale store fails naming ``collect``, and a
 repository selection narrower than the store fails as it does for
-``render``. Every store is read before the first page is written. The
+``render``. Every store is read before the first page is written, with
+each active repository's when ``site.repository_pages`` is on. The
 pages link to the charts ``render`` wrote and the files ``export``
 wrote; this command writes neither. Standard output lists the files
 written, one per line.
@@ -44,6 +45,7 @@ def _merged(
     owner: str,
     days: tuple[date, ...],
     identities: ResolvedIdentities,
+    repo: str | None = None,
 ) -> int:
     """Pull requests merged over ``days``, classed as the daily series classes them.
 
@@ -56,7 +58,7 @@ def _merged(
     return sum(
         count
         for login, account_type, count in store.item_actor_counts(
-            "pr", "merged_at", days[0], days[-1]
+            "pr", "merged_at", days[0], days[-1], repo=repo
         )
         if classify(login, account_type, identities, members) is not None
     )
@@ -67,6 +69,7 @@ def _job_runs(
     owner: str,
     days: tuple[date, ...],
     identities: ResolvedIdentities,
+    repo: str | None = None,
 ) -> tuple[int, int]:
     """``(counted, concluded)`` runs over ``days`` the jobs total counts.
 
@@ -78,7 +81,7 @@ def _job_runs(
     members = public_members(store, identities, owner=owner)
     counted = concluded = 0
     for login, account_type, automation, with_jobs, runs in store.run_job_counts(
-        days[0], days[-1]
+        days[0], days[-1], repo=repo
     ):
         if (
             automation is None
@@ -90,7 +93,9 @@ def _job_runs(
     return counted, concluded
 
 
-def _runs_partial(store: Store, owner: str, days: tuple[date, ...]) -> bool:
+def _runs_partial(
+    store: Store, owner: str, days: tuple[date, ...], repo: str | None = None
+) -> bool:
     """Whether a day of ``days`` lacks some in-scope repository's runs.
 
     Graded as the daily series grades workflows, but leaving unread job
@@ -99,9 +104,61 @@ def _runs_partial(store: Store, owner: str, days: tuple[date, ...]) -> bool:
     from github_statistics.render.model import Coverage
     from github_statistics.series.coverage import WORKFLOW_OUTCOMES, daily_coverage
 
-    scope = [store.in_scope(day) for day in days]
+    scope = [
+        [name for name in store.in_scope(day) if repo in (None, name)] for day in days
+    ]
     grades = daily_coverage(store, owner, [WORKFLOW_OUTCOMES], days, scope)
     return Coverage.PARTIAL in grades[WORKFLOW_OUTCOMES]
+
+
+def _page_targets(
+    store: Store,
+    config: Config,
+    target: Target,
+    until: date,
+    identities: ResolvedIdentities,
+) -> list[SiteTarget]:
+    """What each repository page of ``target`` shows; none with the pages off (§8.5).
+
+    Each page keeps the owner's runs horizon.
+    """
+    from github_statistics.collect import ITEMS_METRIC, runs_horizon
+    from github_statistics.series import (
+        build_leaderboard,
+        build_series,
+        page_repositories,
+    )
+    from github_statistics.series.daily import window
+    from github_statistics.site import SiteTarget
+
+    if not config.site.repository_pages:
+        return []
+    horizon = runs_horizon(store, target.owner)
+    pages = []
+    for repo in page_repositories(store, window(config.window.days, until)):
+        series = build_series(
+            store, config, target, until=until, identities=identities, repo=repo
+        )
+        days = series.days
+        mid_sync = store.unfinished(ITEMS_METRIC, days[0], days[-1])
+        pages.append(
+            SiteTarget(
+                target,
+                series,
+                build_leaderboard(
+                    store, config, target, until=until, identities=identities, repo=repo
+                ),
+                (),
+                _merged(store, target.owner, days, identities, repo),
+                identities,
+                runs_horizon=horizon,
+                job_runs=_job_runs(store, target.owner, days, identities, repo),
+                runs_partial=_runs_partial(store, target.owner, days, repo),
+                mid_sync=int(repo in mid_sync),
+                repository=repo,
+            )
+        )
+    return pages
 
 
 def site_targets(
@@ -151,6 +208,7 @@ def site_targets(
                 runs_partial = _runs_partial(store, target.owner, series.days)
                 days = series.days
                 mid_sync = store.unfinished(ITEMS_METRIC, days[0], days[-1])
+                pages = _page_targets(store, config, target, until, identities)
         except sqlite3.DatabaseError as exc:
             raise fail(f"cannot read the store at {path}: {exc}") from None
         except StaleStoreError:
@@ -175,6 +233,7 @@ def site_targets(
                 job_runs=job_runs,
                 runs_partial=runs_partial,
                 mid_sync=len(mid_sync),
+                pages=pages,
             )
         )
     return built

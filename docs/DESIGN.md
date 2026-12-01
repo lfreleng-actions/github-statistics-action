@@ -403,8 +403,9 @@ budget, a skipped scope, a missing or unreadable store, an empty scope
 and unclassified bots without failing.
 
 `run` takes the shared options with `--refresh` and `--strict`. For
-each target in turn it removes `<output>/<owner>/img/` and
-`<output>/<owner>/data/`, and nothing else under the output directory,
+each target in turn it removes `<output>/<owner>/img/`,
+`<output>/<owner>/data/` and `<output>/<owner>/repos/`, and nothing
+else under the output directory,
 leaving no chart or data file of an earlier run for the site, and it
 stops with exit 1 when `<output>/<owner>` is a symbolic link, which
 would carry the deletion and every later write outside the output
@@ -1369,6 +1370,10 @@ For each target, metric, series and actor class it emits one integer
 per day, for the four classes and the `humans`, `bots` and `all`
 aggregates, plus per-day coverage per metric, the number of
 repositories in scope each day, and the unclassified bots (§7.1).
+Given one repository, as for a repository page (§8.5), it counts that
+repository's events alone and grades coverage on it alone, by the same
+rules; with none, every query and result stays unchanged. The
+leaderboard takes the same filter.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -1665,6 +1670,15 @@ underscores in the legend and subtitle. The text reads:
 Expected rendering cost: single-digit seconds per 4K chart; fifteen
 charts per target (three metrics by five views) stay around a minute.
 
+With `site.repository_pages` on, `render` also draws, per repository
+page (§8.5), the `all` view of each enabled metric from that
+repository's series, straight at 1920×1080 with no master, derivative
+or SVG whatever `render.derivatives` and `render.svg` say, as
+`repos/<name>/img/<metric>-all-1920.png`. The title names the
+repository and the subtitle drops the repository count. Measured on a
+GitHub-hosted runner: about 0.14 s and 100 KB per chart, so 150
+repositories by three metrics add about a minute and 45 MB.
+
 ### 8.5 Site
 
 ```text
@@ -1680,7 +1694,23 @@ site/
   <owner>/img/*.png       written by `render`, and *.svg with
                           `render.svg` on
   <owner>/data/*          written by `export`
+  <owner>/repos/<name>/   with `site.repository_pages` on: a page per
+                          active repository, its `img/` and `data/`
 ```
+
+`site.repository_pages` (off by default; `--repository-pages`, action
+input `repository_pages`) adds a page per repository in scope on the
+window's last day that saw a pull request or issue opened or closed,
+or a workflow run, in the window. The page is the target page for that
+repository alone: its series, contributors and coverage lines (§7.3),
+the `all` chart of each metric, no repository table, a link back to
+the owner's page, and its own `series.json` and `coverage.json`. The
+owner's repository table links each row that has a page. `<name>` is
+the repository name lower-cased, with a leading dot or dash and any
+character outside `[a-z0-9_.-]` written as `~` and two hex digits per
+byte, so `.github` gets `repos/~2egithub/` beside `github`'s
+`repos/github/`, and no two repositories share a directory. With the
+switch off the site is byte-identical to one built without it.
 
 `github-statistics site` opens each store without writing to it,
 as `export` does, builds the series and the two tables of §7.4 (no network, no
@@ -1778,6 +1808,11 @@ as for the store path (§6.1):
   date, the unclassified bots, and the resolved identity lists with
   their provenance.
 
+With `site.repository_pages` on, each repository page (§8.5) gets its
+own `series` and `coverage` under `<output>/<owner>/repos/<name>/data/`,
+each naming the `repository`; `--format csv` writes `series.csv` and
+`coverage.csv` there.
+
 Every file is compact JSON (no indent, `,` and `:` separators, sorted
 keys, UTF-8), so a fixed store gives byte-identical files and
 `reviews.json` stays small at tens of thousands of records; each is a
@@ -1839,6 +1874,7 @@ pinned older release never receives a flag it does not know:
 | `days`, `until`                                                        | Window                                                                    |
 | `org_bots`, `external_bots`, `members`, `member_orgs`, `ignore_logins` | Identity lists (§7.2); replace the configured list when set               |
 | `dated_membership`                                                     | `true` or `false` to turn dated membership (§7.1) on or off               |
+| `repository_pages`                                                     | `true` or `false` to turn repository pages (§8.5) on or off               |
 | `output_dir`                                                           | Site root (default `site`)                                                |
 | `cache_dir`                                                            | Store root (default `~/.cache/github-statistics`)                         |
 | `budget`                                                               | REST request budget for this run                                          |
@@ -2244,6 +2280,7 @@ and nothing published lets a reader infer it.
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
+  "site": { "repository_pages": false },
   "cache": { "directory": null },
   "notify": {
     "degraded": {

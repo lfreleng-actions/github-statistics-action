@@ -7,7 +7,7 @@ from __future__ import annotations
 from .actors import ActorClass, classify, unclassified_bots
 from .daily import TargetSeries, build_series
 from .leaderboard import Contributor, build_leaderboard
-from .repositories import RepositoryRow, build_repositories
+from .repositories import RepositoryRow, build_repositories, page_repositories
 
 __all__ = [
     "ActorClass",
@@ -18,5 +18,6 @@ __all__ = [
     "build_repositories",
     "build_series",
     "classify",
+    "page_repositories",
     "unclassified_bots",
 ]

@@ -123,6 +123,22 @@ def test_store_path_rejects_names_that_sanitise_to_nothing(
         store_path(tmp_path, "api.github.com", hostile)
 
 
+def test_repository_dir_keeps_distinct_names_apart(tmp_path: Path) -> None:
+    """Leading punctuation and odd characters never merge two repositories."""
+    from github_statistics.store import repository_dir
+
+    names = [".github", "github", "-github", "Git~Hub", "..", "a b", "a_20b"]
+    dirs = [repository_dir(tmp_path, f"acme/{name}") for name in names]
+
+    assert len(set(dirs)) == len(names)
+    assert dirs[0] == tmp_path / "repos" / "~2egithub"
+    assert dirs[1] == tmp_path / "repos" / "github"
+    assert repository_dir(tmp_path, "acme/GitHub") == dirs[1]
+    for path in dirs:
+        assert path.parent == tmp_path / "repos"
+        assert not path.name.startswith((".", "-"))
+
+
 def test_item_round_trip_and_enrichment() -> None:
     """Items survive a round trip and enrichment marks them read."""
     from github_statistics.store import Enrichment

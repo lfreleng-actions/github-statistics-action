@@ -95,6 +95,10 @@ inputs:
     description: "'true' to count public members only while members"
     required: false
     default: ""
+  repository_pages:
+    description: "'true' to add a page per active repository"
+    required: false
+    default: ""
   tool_version:
     description: "github-statistics release to run instead of the runtime pin"
     required: false
@@ -164,6 +168,7 @@ runs:
         GHSA_MEMBER_ORGS: ${{ inputs.member_orgs }}
         GHSA_IGNORE_LOGINS: ${{ inputs.ignore_logins }}
         GHSA_DATED_MEMBERSHIP: ${{ inputs.dated_membership }}
+        GHSA_REPOSITORY_PAGES: ${{ inputs.repository_pages }}
         GHSA_TOOL_VERSION: ${{ inputs.tool_version }}
         GHSA_USE_LOCAL_SOURCE: ${{ inputs.use_local_source }}
         GHSA_EVENT_NAME: ${{ github.event_name }}
@@ -282,6 +287,12 @@ runs:
           false) GHSA_ARGS+=(--no-dated-membership) ;;
           "") ;;
           *) error "dated_membership must be 'true' or 'false'" ;;
+        esac
+        case "$GHSA_REPOSITORY_PAGES" in
+          true) GHSA_ARGS+=(--repository-pages) ;;
+          false) GHSA_ARGS+=(--no-repository-pages) ;;
+          "") ;;
+          *) error "repository_pages must be 'true' or 'false'" ;;
         esac
 
         if [ "$GHSA_COMMAND" = "run" ]; then

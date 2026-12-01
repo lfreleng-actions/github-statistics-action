@@ -91,6 +91,13 @@ class Contributors:
 
 
 @dataclass(frozen=True)
+class Site:
+    """Which optional pages the site carries."""
+
+    repository_pages: bool = False
+
+
+@dataclass(frozen=True)
 class Budget:
     """API spending limits for one run.
 
@@ -160,6 +167,7 @@ class Config:
     output: Output = field(default_factory=Output)
     cache: Cache = field(default_factory=Cache)
     notify: Notify = field(default_factory=Notify)
+    site: Site = field(default_factory=Site)
 
 
 @dataclass(frozen=True)

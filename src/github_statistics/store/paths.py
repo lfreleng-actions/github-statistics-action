@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 STORE_FILE = "stats.sqlite"
+REPOS_DIR = "repos"
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
@@ -34,3 +35,32 @@ def store_path(cache_dir: Path, api_host: str, owner: str) -> Path:
         / path_component(owner, "owner")
         / STORE_FILE
     )
+
+
+def repository_component(name: str) -> str:
+    """``name`` as a collision-free, URL-safe path component (§8.5).
+
+    Lower-cased, as GitHub compares repository names; ``[a-z0-9_.-]``
+    stays, except a leading dot or dash, and every other byte becomes
+    ``~xx`` in hex. ``~`` is never kept, so the mapping is one-to-one:
+    ``.github`` gives ``~2egithub`` and ``github`` stays ``github``.
+    """
+    if not name:
+        raise ValueError("repository name is empty")
+    out: list[str] = []
+    for index, char in enumerate(name.lower()):
+        if _UNSAFE.match(char) or (index == 0 and char in ".-"):
+            out.extend(f"~{byte:02x}" for byte in char.encode())
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def repository_dir(owner_dir: Path, repo: str) -> Path:
+    """``<owner_dir>/repos/<name>``: the directory of ``repo``'s own page (§8.5).
+
+    ``repo`` is ``owner/name``; the name part goes through
+    `repository_component`, so two repositories never share a directory.
+    """
+    name = repo.rpartition("/")[2]
+    return Path(owner_dir) / REPOS_DIR / repository_component(name)

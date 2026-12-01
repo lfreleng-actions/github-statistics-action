@@ -162,6 +162,7 @@ SCHEMA: dict[str, Any] = {
             }
         ),
         "output": _object({"directory": {"type": "string", "minLength": 1}}),
+        "site": _object({"repository_pages": {"type": "boolean"}}),
         "cache": _object({"directory": {"type": ["string", "null"], "minLength": 1}}),
         "notify": _object(
             {

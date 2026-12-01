@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -788,3 +789,97 @@ def test_reviews_read_as_lower_bounds_while_mid_sync() -> None:
     note = " (2 repositories mid-sync; their figures may mix two reads)"
     assert coverage_lines(site) == [("Reviews", f"3 of 3 days complete{note}")]
     assert figure(site, "reviews", 4, "approved") == "at least 4 approved"
+
+
+def _repository_site(tmp_path: Path, *extra: str) -> Path:
+    """Render, export and build ``acme``: ``a`` has a pull request, ``b`` a run.
+
+    ``quiet`` is in scope with no activity; ``extra`` goes to each command.
+    """
+    from github_statistics.collect import RUNS_METRIC
+    from github_statistics.store import Run, Store, store_path
+
+    cache = tmp_path / "cache"
+    _seed(cache, "acme", "acme/a", "alice")
+    with Store(store_path(cache, "api.github.com", "acme")) as store:
+        for repo in ("acme/b", "acme/quiet"):
+            store.enter_scope(repo, date(2026, 3, 1))
+        store.add_coverage("acme/b", RUNS_METRIC, date(2026, 3, 1), UNTIL)
+        store.upsert_runs(
+            [
+                Run(
+                    1,
+                    "R1",
+                    "acme/b",
+                    ".github/workflows/ci.yaml",
+                    "push",
+                    "completed",
+                    "success",
+                    _at(4),
+                    "bob",
+                    "User",
+                    1,
+                    2,
+                )
+            ]
+        )
+    for command in ("render", "export", "site"):
+        result = _run(tmp_path, command, "acme", extra=extra)
+        assert result.exit_code == 0, result.output
+    return tmp_path / "site"
+
+
+def test_repository_pages_are_off_by_default(tmp_path: Path) -> None:
+    site = _repository_site(tmp_path)
+    assert not (site / "acme" / "repos").exists()
+    assert "repos/" not in (site / "acme" / "index.html").read_text(encoding="utf-8")
+
+
+def test_repository_pages_for_active_repositories(tmp_path: Path) -> None:
+    started = time.monotonic()
+    site = _repository_site(tmp_path, "--repository-pages")
+    # Loose: a page's three charts and its documents take well under a second.
+    assert time.monotonic() - started < 60
+    repos = site / "acme" / "repos"
+    assert sorted(path.name for path in repos.iterdir()) == ["a", "b"]
+    for name in ("a", "b"):
+        images = sorted(path.name for path in (repos / name / "img").iterdir())
+        assert images == [f"{metric}-all-1920.png" for metric in sorted(METRICS)]
+        data = sorted(path.name for path in (repos / name / "data").iterdir())
+        assert data == ["coverage.json", "series.json"]
+    owner = _Page((site / "acme" / "index.html").read_text(encoding="utf-8"))
+    links = [a["href"] for a in owner.find("a") if "repos/" in (a["href"] or "")]
+    assert links == ["repos/a/index.html", "repos/b/index.html"]
+    text = (repos / "b" / "index.html").read_text(encoding="utf-8")
+    page = _Page(text)
+    assert "<h1>acme/b</h1>" in text
+    assert 'id="repositories"' not in text
+    assert "../../index.html" in [a["href"] for a in page.find("a")]
+    assert [img["src"] for img in page.find("img")] == [
+        f"img/{metric}-all-1920.png" for metric in METRICS
+    ]
+    for path in (repos / "a" / "index.html", repos / "b" / "index.html"):
+        for attrs in _Page(path.read_text(encoding="utf-8")).find("a"):
+            url = attrs["href"] or ""
+            if not (urlsplit(url).scheme or url.startswith("#")):
+                assert (path.parent / url).resolve().is_file(), (path, url)
+
+
+def test_repository_page_series_and_coverage_are_its_own(tmp_path: Path) -> None:
+    repos = _repository_site(tmp_path, "--repository-pages") / "acme" / "repos"
+    series = json.loads((repos / "b" / "data" / "series.json").read_text())
+    assert series["repository"] == "acme/b"
+    metrics = series["metrics"]
+    runs = metrics["workflows"]["series"]["runs"]["all"]
+    assert sum(day["value"] for day in runs) == 1
+    opened = metrics["pull_requests"]["series"]["opened"]["all"]
+    assert sum(day["value"] for day in opened) == 0
+    a_cover = json.loads((repos / "a" / "data" / "coverage.json").read_text())
+    b_cover = json.loads((repos / "b" / "data" / "coverage.json").read_text())
+    owner_cover = json.loads((repos.parent / "data" / "coverage.json").read_text())
+    assert owner_cover["metrics"]["pull_requests"]["complete"] == []
+    assert len(a_cover["metrics"]["pull_requests"]["complete"]) == 5
+    assert b_cover["metrics"]["pull_requests"]["complete"] == []
+    assert b_cover["metrics"]["workflows"]["complete"]
+    text = (repos / "a" / "index.html").read_text(encoding="utf-8")
+    assert "Pull requests: 5 of 10 days complete" in text

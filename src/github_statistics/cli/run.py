@@ -26,7 +26,7 @@ from pathlib import Path
 import typer
 
 from github_statistics.config import ConfigError, Resolution, Target, default_cache_dir
-from github_statistics.store import path_component, store_path
+from github_statistics.store import REPOS_DIR, path_component, store_path
 
 from .collect import (
     STRICT_EXIT,
@@ -53,7 +53,7 @@ IMAGES_DIR = "img"
 
 
 def clear_target_output(output_dir: Path, owner: str) -> None:
-    """Remove ``owner``'s ``img/`` and ``data/`` under ``output_dir``, and nothing else.
+    """Remove ``owner``'s ``img/``, ``data/`` and ``repos/`` under ``output_dir``, only.
 
     A file left by an earlier run, such as the export of a repository
     since purged, must not reach the published site. An owner directory
@@ -63,7 +63,7 @@ def clear_target_output(output_dir: Path, owner: str) -> None:
     owner_dir = output_dir / path_component(owner, "owner")
     if owner_dir.is_symlink():
         raise fail(f"refusing to clear {owner_dir}: it is a symbolic link")
-    for name in (IMAGES_DIR, DATA_DIR):
+    for name in (IMAGES_DIR, DATA_DIR, REPOS_DIR):
         path = owner_dir / name
         if path.is_symlink() or path.is_file():
             path.unlink()

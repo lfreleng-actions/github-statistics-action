@@ -5,7 +5,8 @@
 One chart per enabled metric and per view in ``classes``, written as
 ``<out>/<owner>/img/<metric>-<class>.png`` with one derivative per
 width in ``render.derivatives``, and an SVG copy when ``render.svg``
-is on. Reads no store and no clock: the generation date comes from
+is on. A repository page's charts go under its own directory (§8.5).
+Reads no store and no clock: the generation date comes from
 the ``now`` argument, so two renders on one day give identical files.
 """
 
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from github_statistics import __version__
 
-from ..store import path_component
+from ..store import path_component, repository_dir
 from .bars3d import render_chart
 from .images import write_derivatives
 from .model import ChartSpec, Coverage, RenderedChart, Series, Style
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
     from ..series import TargetSeries
 
 _GLOB = frozenset("*?[")
+ALL_VIEW = "all"
+# A repository page's charts render straight at this size (design §8.5).
+DIRECT_SIZE = (1920, 1080)
 
 
 @dataclass(frozen=True)
@@ -161,6 +165,7 @@ def render_target(
     out_dir: Path,
     *,
     now: datetime,
+    repo: str | None = None,
 ) -> list[TargetChart]:
     """Render every chart of ``target`` under ``out_dir`` and return them in order.
 
@@ -172,7 +177,22 @@ def render_target(
     ``render.derivatives`` outside ``1..render.width`` raises
     `ValueError` before any file is written, as it would otherwise fail
     after the first charts were written.
+
+    With ``repo``, ``series`` is that repository's and only the ``all``
+    view renders, straight at 1920 pixels with no master, derivative or
+    SVG, as ``<metric>-all-1920.png`` in its page's ``img`` (§8.5).
     """
+    if repo is not None:
+        owner_dir = Path(out_dir) / path_component(target.owner, "owner")
+        layout = _Layout(
+            images=repository_dir(owner_dir, repo) / "img",
+            subject=repo,
+            repositories=(),
+            views=(ALL_VIEW,),
+            style=_style(*DIRECT_SIZE),
+            direct=True,
+        )
+        return _render(series, config, layout, now)
     style = _style(config.render.width, config.render.height)
     oversized = [
         width
@@ -184,10 +204,40 @@ def render_target(
             f"render.derivatives {', '.join(map(str, oversized))} must lie"
             f" within 1..{config.render.width}, the render.width of the master"
         )
-    images = Path(out_dir) / path_component(target.owner, "owner") / "img"
-    subject = _subject(target)
+    layout = _Layout(
+        images=Path(out_dir) / path_component(target.owner, "owner") / "img",
+        subject=_subject(target),
+        repositories=(_count(series.repositories[-1], "repository", "repositories"),),
+        views=config.classes,
+        style=style,
+        direct=False,
+    )
+    return _render(series, config, layout, now)
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """Where a set of charts goes and how it reads.
+
+    ``repositories`` holds the subtitle's repository count, if any;
+    ``direct`` names each file for its width and writes no derivative
+    or SVG.
+    """
+
+    images: Path
+    subject: str
+    repositories: tuple[str, ...]
+    views: Sequence[str]
+    style: Style
+    direct: bool
+
+
+def _render(
+    series: TargetSeries, config: Config, layout: _Layout, now: datetime
+) -> list[TargetChart]:
+    """Render each enabled metric over the layout's views, as `render_target`."""
+    images, direct = layout.images, layout.direct
     window = f"{_days(len(series.days))} to {series.days[-1].isoformat()} (UTC)"
-    repositories = _count(series.repositories[-1], "repository", "repositories")
     charts: list[TargetChart] = []
     for metric in _METRICS:
         if not getattr(config.metrics, metric.name):
@@ -195,13 +245,13 @@ def render_target(
         coverage = series.coverage[metric.name]
         footer = _footer(coverage, now)
         back = getattr(config.render.back_on_tie, metric.name, metric.back_on_tie)
-        for view in config.classes:
+        for view in layout.views:
             spec = ChartSpec(
-                title=f"{subject} — {metric.title}",
+                title=f"{layout.subject} — {metric.title}",
                 subtitle=" · ".join(
                     (
                         window,
-                        repositories,
+                        *layout.repositories,
                         VIEW_LABELS[view],
                         f"{_words(metric.first)} vs {_words(metric.second)}",
                     )
@@ -214,9 +264,17 @@ def render_target(
                 back_on_tie=back,
             )
             stem = f"{metric.name}-{view}".replace("_", "-")
-            svg = images / f"{stem}.svg" if config.render.svg else None
-            chart = render_chart(spec, images / f"{stem}.png", style=style, svg=svg)
-            derivatives = write_derivatives(chart.path, config.render.derivatives)
+            if direct:
+                stem = f"{stem}-{DIRECT_SIZE[0]}"
+            svg = images / f"{stem}.svg" if config.render.svg and not direct else None
+            chart = render_chart(
+                spec, images / f"{stem}.png", style=layout.style, svg=svg
+            )
+            derivatives = (
+                []
+                if direct
+                else write_derivatives(chart.path, config.render.derivatives)
+            )
             charts.append(
                 TargetChart(metric.name, view, spec, chart, tuple(derivatives))
             )

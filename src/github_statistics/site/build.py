@@ -8,8 +8,10 @@ tables come in built, and the charts and data files are the ones
 `render` and `export` wrote under ``<out>/<owner>/``, linked where they
 exist and named as missing where they do not. Downloads link the JSON
 documents `export` writes, by name; nothing else in ``data/`` is
-linked. Logins and repository names reach the pages only through
-autoescaped templates.
+linked. With ``site.repository_pages`` on, each active repository's
+page goes to ``<out>/<owner>/repos/<name>/``, beside the charts and
+data `render` and `export` wrote there. Logins and repository names
+reach the pages only through autoescaped templates.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from ..series import Contributor, RepositoryRow, TargetSeries
 from ..series.daily import SERIES
 from ..series.leaderboard import leaderboard_columns
 from ..series.repositories import COLUMNS as REPOSITORY_COLUMNS
-from ..store import path_component
+from ..store import path_component, repository_dir
 from .coverage import coverage_lines, coverage_note, days_text, figure
 
 DATATABLES_VERSION = "9.0.3"
@@ -106,7 +108,9 @@ class SiteTarget:
     ``None`` when not read. ``runs_partial`` is whether a workflows day
     lacks some repository's runs, unread job counts aside; ``None`` when
     not read. ``mid_sync`` counts the repositories in scope whose last
-    item sync stopped short.
+    item sync stopped short. ``repository`` names the one repository of a
+    repository page, whose ``series`` and tables are that repository's
+    alone; ``pages`` holds such a target per repository page of the owner.
     """
 
     target: Target
@@ -119,6 +123,8 @@ class SiteTarget:
     job_runs: tuple[int, int] | None = None
     runs_partial: bool | None = None
     mid_sync: int = 0
+    repository: str | None = None
+    pages: Sequence[SiteTarget] = ()
 
 
 def _environment() -> Environment:
@@ -231,7 +237,7 @@ def _chart(
         for key in (first, second)
     ]
     alt = (
-        f"{site.target.owner} — {HEADINGS[metric].lower()} per day,"
+        f"{site.repository or site.target.owner} — {HEADINGS[metric].lower()} per day,"
         f" {VIEW_LABELS[view]}, {_window(series)}: {', '.join(figures)}"
     )
     return {
@@ -250,12 +256,21 @@ def _lazy_after_first(charts: Iterable[dict[str, Any] | None]) -> None:
         chart["lazy"] = index > 0
 
 
-def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str, Any]:
-    """The context of one target's page.
+def _target_page(
+    site: SiteTarget,
+    config: Config,
+    owner_dir: Path,
+    pages: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """The context of one target's page, or of a repository page.
 
     With ``render.svg`` on, a chart whose SVG `render` wrote links it
-    beside the PNG master; the image shown stays the PNG.
+    beside the PNG master; the image shown stays the PNG. ``pages`` maps
+    a repository to its page, linked from its row of the table. A
+    repository page shows the ``all`` view alone, and ``owner_dir`` is
+    its own directory.
     """
+    classes = ("all",) if site.repository else config.classes
     metrics: list[dict[str, Any]] = []
     for metric, grades in site.series.coverage.items():
         views: list[dict[str, Any]] = [
@@ -264,7 +279,7 @@ def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str,
                 "label": VIEW_LABELS[view],
                 "chart": _chart(owner_dir, site, metric, view),
             }
-            for view in config.classes
+            for view in classes
         ]
         for view in views:
             svg = owner_dir / "img" / f"{view['id']}.svg"
@@ -287,8 +302,14 @@ def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str,
         for stem in DATA_DOCUMENTS
         if (data_dir / f"{stem}.json").is_file()
     ]
+    scope_rule = _scope_rule(site.target)
+    if site.repository:
+        scope_rule = f"{site.repository} alone, within: {scope_rule}"
     return {
         "owner": site.target.owner,
+        "title": site.repository or site.target.owner,
+        "repository": site.repository,
+        "repository_pages": pages or {},
         "member_orgs": identities.member_orgs.values,
         "named_members": bool(identities.members.values),
         "dated_membership": identities.dated_membership,
@@ -303,7 +324,7 @@ def _target_page(site: SiteTarget, config: Config, owner_dir: Path) -> dict[str,
         "repositories": site.repositories,
         "downloads": downloads,
         "window": _window(site.series),
-        "scope_rule": _scope_rule(site.target),
+        "scope_rule": scope_rule,
         "coverage_lines": coverage_lines(site),
     }
 
@@ -380,16 +401,30 @@ def build_site(
     for site in targets:
         directory = path_component(site.target.owner, "owner")
         owner_dir = out / directory
-        context = _target_page(site, config, owner_dir)
-        page = target_page.render(
-            **common,
-            **context,
-            root="../",
-            datatables_css_url=DATATABLES_CSS_URL,
-            datatables_css_sri=DATATABLES_CSS_SRI,
-            datatables_js_url=DATATABLES_JS_URL,
-            datatables_js_sri=DATATABLES_JS_SRI,
-        )
+        datatables = {
+            "datatables_css_url": DATATABLES_CSS_URL,
+            "datatables_css_sri": DATATABLES_CSS_SRI,
+            "datatables_js_url": DATATABLES_JS_URL,
+            "datatables_js_sri": DATATABLES_JS_SRI,
+        }
+        links = {}
+        for repo_site in site.pages:
+            assert repo_site.repository is not None
+            repo_dir = repository_dir(owner_dir, repo_site.repository)
+            context = _target_page(repo_site, config, repo_dir)
+            page = target_page.render(
+                **common,
+                **context,
+                **datatables,
+                root="../../../",
+                parent="../../index.html",
+            )
+            _write(repo_dir / "index.html", page, written)
+            links[repo_site.repository] = (
+                f"{repo_dir.relative_to(owner_dir).as_posix()}/index.html"
+            )
+        context = _target_page(site, config, owner_dir, links)
+        page = target_page.render(**common, **context, **datatables, root="../")
         _write(owner_dir / "index.html", page, written)
         cards.append(_card(site, config, owner_dir, directory))
     _lazy_after_first(entry["chart"] for card in cards for entry in card["charts"])

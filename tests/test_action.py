@@ -37,6 +37,7 @@ INPUTS = {
     "member_orgs",
     "ignore_logins",
     "dated_membership",
+    "repository_pages",
     "tool_version",
     "use_local_source",
 }
@@ -250,6 +251,34 @@ def test_dated_membership_unset_passes_no_flag(tmp_path: Path) -> None:
     args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert "--dated-membership" not in args
     assert "--no-dated-membership" not in args
+
+
+@pytest.mark.parametrize(
+    ("value", "flags"),
+    [
+        ("true", ["--repository-pages"]),
+        ("false", ["--no-repository-pages"]),
+        ("", []),
+    ],
+)
+def test_repository_pages_reaches_the_tool_as_its_flag(
+    tmp_path: Path, value: str, flags: list[str]
+) -> None:
+    """``repository_pages`` passes its own flag, or none when empty."""
+    result = _run_script(tmp_path, GHSA_REPOSITORY_PAGES=value)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert [arg for arg in args if arg.endswith("repository-pages")] == flags
+
+
+def test_repository_pages_refuses_another_value(tmp_path: Path) -> None:
+    """Any value but ``true``, ``false`` or empty fails before the tool runs."""
+    result = _run_script(tmp_path, GHSA_REPOSITORY_PAGES="yes")
+
+    assert result.returncode == 1
+    assert "repository_pages must be 'true' or 'false'" in result.stdout
+    assert not (tmp_path / "args").exists()
 
 
 @pytest.mark.parametrize("value", ["yes", "True", "1"])
