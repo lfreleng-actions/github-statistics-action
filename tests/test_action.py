@@ -252,6 +252,38 @@ def test_dated_membership_unset_passes_no_flag(tmp_path: Path) -> None:
     assert "--no-dated-membership" not in args
 
 
+PENDING = pytest.mark.xfail(reason="repository pages not yet built", strict=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "flags"),
+    [
+        pytest.param("true", ["--repository-pages"], marks=PENDING),
+        pytest.param("false", ["--no-repository-pages"], marks=PENDING),
+        ("", []),
+    ],
+)
+def test_repository_pages_reaches_the_tool_as_its_flag(
+    tmp_path: Path, value: str, flags: list[str]
+) -> None:
+    """``repository_pages`` passes its own flag, or none when empty."""
+    result = _run_script(tmp_path, GHSA_REPOSITORY_PAGES=value)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert [arg for arg in args if arg.endswith("repository-pages")] == flags
+
+
+@pytest.mark.xfail(reason="repository pages not yet built", strict=True)
+def test_repository_pages_refuses_another_value(tmp_path: Path) -> None:
+    """Any value but ``true``, ``false`` or empty fails before the tool runs."""
+    result = _run_script(tmp_path, GHSA_REPOSITORY_PAGES="yes")
+
+    assert result.returncode == 1
+    assert "repository_pages must be 'true' or 'false'" in result.stdout
+    assert not (tmp_path / "args").exists()
+
+
 @pytest.mark.parametrize("value", ["yes", "True", "1"])
 def test_dated_membership_refuses_another_value(tmp_path: Path, value: str) -> None:
     """Any value but ``true``, ``false`` or empty fails before the tool runs."""
