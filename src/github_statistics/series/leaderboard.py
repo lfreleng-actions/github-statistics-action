@@ -140,7 +140,12 @@ class _Board:
         return key
 
     def weigh(
-        self, store: Store, first: date, last: date, columns: tuple[str, ...]
+        self,
+        store: Store,
+        first: date,
+        last: date,
+        columns: tuple[str, ...],
+        repo: str | None,
     ) -> None:
         """Note, per public member, its activity as a member less that outside.
 
@@ -155,7 +160,7 @@ class _Board:
             for column, (_, _, actor) in _OPTIONAL_QUERIES.items()
             if column in columns
         )
-        for row in store.actor_day_counts(first, last, actors=actors):
+        for row in store.actor_day_counts(first, last, actors=actors, repo=repo):
             if row.login is None or normalise(row.login) not in self._members:
                 continue
             found = classify(
@@ -220,13 +225,14 @@ def build_leaderboard(
     *,
     until: date,
     identities: ResolvedIdentities | None = None,
+    repo: str | None = None,
 ) -> list[Contributor]:
     """The contributor rows of ``target`` over the window ending on ``until``.
 
     Sorted by ``total`` descending, then login; ``contributors.top_n``
     caps the rows, ``0`` keeping them all. Ignored logins, scheduled and
     dynamic runs and events from repositories out of scope that day are
-    left out.
+    left out. With ``repo`` only that repository's events count.
     """
     if identities is None:
         identities = resolve_identities(target, config)
@@ -236,23 +242,27 @@ def build_leaderboard(
         identities, public_members(store, identities, owner=target.owner), last
     )
     columns = leaderboard_columns(config)
-    board.weigh(store, first, last, columns)
+    board.weigh(store, first, last, columns, repo)
     for column, (kind, field, unmerged) in _AUTHORED_QUERIES.items():
         for login, account_type, count in store.item_actor_counts(
-            kind, field, first, last, unmerged=unmerged
+            kind, field, first, last, unmerged=unmerged, repo=repo
         ):
             board.add(login, account_type, column, count)
-    for login, account_type, *counts in store.review_actor_counts(first, last):
+    for login, account_type, *counts in store.review_actor_counts(
+        first, last, repo=repo
+    ):
         for column, count in zip(_REVIEW_COUNTS, counts, strict=True):
             board.add(login, account_type, column, count)
-    for login, account_type, repo, number in store.reviewed_pull_requests(first, last):
-        board.add_distinct(login, account_type, PRS_REVIEWED, (repo, number))
-    for login, account_type, count in store.run_actor_counts(first, last):
+    for login, account_type, name, number in store.reviewed_pull_requests(
+        first, last, repo=repo
+    ):
+        board.add_distinct(login, account_type, PRS_REVIEWED, (name, number))
+    for login, account_type, count in store.run_actor_counts(first, last, repo=repo):
         board.add(login, account_type, RUNS_TRIGGERED, count)
     for column, (optional_kind, field, actor) in _OPTIONAL_QUERIES.items():
         if column in columns:
             for login, account_type, count in store.item_actor_counts(
-                optional_kind, field, first, last, actor=actor
+                optional_kind, field, first, last, actor=actor, repo=repo
             ):
                 board.add(login, account_type, column, count)
     rows = sorted(

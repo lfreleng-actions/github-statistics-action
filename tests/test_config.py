@@ -70,6 +70,7 @@ def test_schema_accepts_the_design_example() -> None:
             "contributors": {"top_n": 100, "columns": ["merged_by"]},
             "budget": {"rest": 3000, "graphql_points": 1500, "reserve": 500},
             "output": {"directory": "site"},
+            "site": {"repository_pages": False},
             "cache": {"directory": None},
         }
     )
@@ -642,3 +643,14 @@ def test_reviews_metric_is_off_by_default_and_configurable() -> None:
     )
     assert config.metrics.reviews is True
     assert config.render.back_on_tie.reviews == "approved"
+
+
+def test_repository_pages_default_off_and_override() -> None:
+    """``site.repository_pages`` is off unless the file or a flag turns it on."""
+    from github_statistics.config import Overrides, loads, resolve
+
+    assert loads(_raw()).site.repository_pages is False
+    raw = _raw(site={"repository_pages": True})
+    assert loads(raw).site.repository_pages is True
+    off = Overrides(repository_pages=False)
+    assert not resolve(config_data=raw, overrides=off).config.site.repository_pages

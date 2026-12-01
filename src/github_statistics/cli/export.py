@@ -4,7 +4,8 @@
 
 It reads each target's store and nothing else: it needs no token,
 makes no request, and never creates or rebuilds a store. Files go to
-``<output>/<owner>/data/``.
+``<output>/<owner>/data/``, and with ``site.repository_pages`` on, a
+repository's series and coverage to ``<output>/<owner>/repos/<name>/data/``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import typer
 
 from github_statistics import __version__
 from github_statistics.config import ConfigError, Resolution, Target, default_cache_dir
-from github_statistics.store import path_component, store_path
+from github_statistics.store import path_component, repository_dir, store_path
 
 from .common import API_HOST, ReadOnlyStore, StaleStoreError, fail
 from .options import SharedOptions, shared_options
@@ -49,7 +50,14 @@ def export_targets(
     store raises the exit `fail` builds.
     """
     # Imported here so other commands start without loading matplotlib.
-    from github_statistics.export import build_documents, write_csv, write_json
+    from github_statistics.export import (
+        build_documents,
+        repository_documents,
+        write_csv,
+        write_json,
+    )
+    from github_statistics.series import page_repositories
+    from github_statistics.series.daily import window
 
     config = resolution.config
     cache = (
@@ -67,6 +75,7 @@ def export_targets(
             raise fail(f"cannot read the store at {path}: {exc}") from None
         except StaleStoreError:
             raise fail(f"the store at {path} is stale; run collect first") from None
+        identities = resolution.identities_for(target)
         with store:
             documents = build_documents(
                 store,
@@ -75,14 +84,24 @@ def export_targets(
                 until=until,
                 generated=generated,
                 version=__version__,
-                identities=resolution.identities_for(target),
+                identities=identities,
             )
-        directory = (
-            Path(config.output.directory)
-            / path_component(target.owner, "owner")
-            / DATA_DIR
+            pages = {
+                repo: repository_documents(
+                    store, config, target, repo, until=until, identities=identities
+                )
+                for repo in (
+                    page_repositories(store, window(config.window.days, until))
+                    if config.site.repository_pages
+                    else ()
+                )
+            }
+        owner_dir = Path(config.output.directory) / path_component(
+            target.owner, "owner"
         )
-        written += write(documents, directory)
+        written += write(documents, owner_dir / DATA_DIR)
+        for repo, repo_documents in pages.items():
+            written += write(repo_documents, repository_dir(owner_dir, repo) / DATA_DIR)
     return written
 
 

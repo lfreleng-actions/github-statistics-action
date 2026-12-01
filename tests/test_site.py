@@ -835,7 +835,6 @@ def test_repository_pages_are_off_by_default(tmp_path: Path) -> None:
     assert "repos/" not in (site / "acme" / "index.html").read_text(encoding="utf-8")
 
 
-@pytest.mark.xfail(reason="repository pages not yet built", strict=True)
 def test_repository_pages_for_active_repositories(tmp_path: Path) -> None:
     started = time.monotonic()
     site = _repository_site(tmp_path, "--repository-pages")
@@ -866,7 +865,6 @@ def test_repository_pages_for_active_repositories(tmp_path: Path) -> None:
                 assert (path.parent / url).resolve().is_file(), (path, url)
 
 
-@pytest.mark.xfail(reason="repository pages not yet built", strict=True)
 def test_repository_page_series_and_coverage_are_its_own(tmp_path: Path) -> None:
     repos = _repository_site(tmp_path, "--repository-pages") / "acme" / "repos"
     series = json.loads((repos / "b" / "data" / "series.json").read_text())

@@ -16,11 +16,18 @@ from .models import (
     RunLogEntry,
     SyncState,
 )
-from .paths import STORE_FILE, path_component, store_path
+from .paths import (
+    REPOS_DIR,
+    STORE_FILE,
+    path_component,
+    repository_dir,
+    store_path,
+)
 from .schema import SCHEMA_VERSION, TABLES, StoreInfo, describe
 from .sqlite import Store
 
 __all__ = [
+    "REPOS_DIR",
     "SCHEMA_VERSION",
     "STORE_FILE",
     "TABLES",
@@ -38,5 +45,6 @@ __all__ = [
     "SyncState",
     "describe",
     "path_component",
+    "repository_dir",
     "store_path",
 ]

@@ -123,7 +123,6 @@ def test_store_path_rejects_names_that_sanitise_to_nothing(
         store_path(tmp_path, "api.github.com", hostile)
 
 
-@pytest.mark.xfail(strict=True)
 def test_repository_dir_keeps_distinct_names_apart(tmp_path: Path) -> None:
     """Leading punctuation and odd characters never merge two repositories."""
     from github_statistics.store import repository_dir

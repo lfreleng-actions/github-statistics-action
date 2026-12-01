@@ -2,20 +2,25 @@
 {# SPDX-FileCopyrightText: 2026 The Linux Foundation #}
 {% extends "base.html.j2" %}
 {% from "macros.html.j2" import chart_image, coverage_list %}
-{% block title %}{{ owner }} · GitHub statistics{% endblock %}
+{% block title %}{{ title }} · GitHub statistics{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ datatables_css_url }}" integrity="{{ datatables_css_sri }}" crossorigin="anonymous">
 <script src="{{ datatables_js_url }}" integrity="{{ datatables_js_sri }}" crossorigin="anonymous" defer></script>
 <script src="{{ root }}assets/site.js" defer></script>
 {% endblock %}
 {% block main %}
-<h1>{{ owner }}</h1>
+{% if parent %}
+<nav aria-label="Breadcrumb"><a href="{{ parent }}">{{ owner }}</a> / {{ title }}</nav>
+{% endif %}
+<h1>{{ title }}</h1>
 <p class="note">Daily activity over {{ window }}.</p>
 {{ coverage_list(coverage_lines) }}
 <nav aria-label="Sections">
   {% for metric in metrics %}<a href="#{{ metric.name }}">{{ metric.heading }}</a>
   {% endfor %}<a href="#contributors">Contributors</a>
+  {% if not repository %}
   <a href="#repositories">Repositories</a>
+  {% endif %}
   <a href="#downloads">Downloads</a>
 </nav>
 {% for metric in metrics %}
@@ -68,6 +73,7 @@
   </div>
   <p class="note">Members are people whose membership of {{ member_orgs | join(" or ") }} is public on GitHub{% if named_members %}, and the people this site's configuration names as members{% endif %}; everyone else, including members who keep their membership private, appears as an external contributor. If {{ owner }} is a user rather than an organisation, {{ owner }} counts as a member too.{% if dated_membership %} Membership counts by day: activity counts as a member's only on days the public list held the login, and a person who was a member for part of the window appears in the class where most of their activity in the window falls.{% endif %}</p>
 </section>
+{% if not repository %}
 <section id="repositories">
   <h2>Repositories</h2>
   <div>
@@ -77,12 +83,13 @@
       </thead>
       <tbody>
         {% for row in repositories %}
-        <tr><td>{{ row.repo }}</td>{% for column in repository_columns %}<td>{{ row.counts[column] }}</td>{% endfor %}{% for metric in coverage_metrics %}<td>{{ "%.1f" | format(row.coverage[metric] * 100) }}</td>{% endfor %}</tr>
+        <tr><td>{% if row.repo in repository_pages %}<a href="{{ repository_pages[row.repo] }}">{{ row.repo }}</a>{% else %}{{ row.repo }}{% endif %}</td>{% for column in repository_columns %}<td>{{ row.counts[column] }}</td>{% endfor %}{% for metric in coverage_metrics %}<td>{{ "%.1f" | format(row.coverage[metric] * 100) }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
+{% endif %}
 <section id="downloads">
   <h2>Downloads</h2>
   {% if downloads %}

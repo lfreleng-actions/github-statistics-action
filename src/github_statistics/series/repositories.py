@@ -166,3 +166,20 @@ def build_repositories(
             )
         )
     return rows
+
+
+def page_repositories(store: Store, days: Sequence[date]) -> list[str]:
+    """The repositories that get a page of their own (design §8.5), sorted.
+
+    A repository gets one when it is in scope on the window's last day
+    and saw activity in the window: a pull request or issue opened or
+    closed, or a workflow run.
+    """
+    first, last = days[0], days[-1]
+    active = {
+        row[0]
+        for kind, field in _ITEM_QUERIES.values()
+        for row in store.item_repository_counts(kind, field, first, last)
+    }
+    active.update(row[0] for row in store.run_repository_counts(first, last))
+    return sorted(active.intersection(store.in_scope(last)))

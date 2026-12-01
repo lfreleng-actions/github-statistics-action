@@ -47,9 +47,9 @@ steps:
 ```
 
 The action runs `github-statistics run`: for each target it clears
-the target's `img/` and `data/` directories, collects, renders the
-charts, writes the JSON exports and the target's pages, then writes
-the landing page. `command: scope` instead resolves the public
+the target's `img/`, `data/` and `repos/` directories, collects,
+renders the charts, writes the JSON exports and the target's pages,
+then writes the landing page. `command: scope` instead resolves the public
 repositories in scope and publishes them as outputs.
 
 The action installs the release named in
@@ -89,6 +89,7 @@ commas, spaces or newlines between items.
 | `member_orgs`      | Organisations whose public members count; replaces the configured list           |
 | `ignore_logins`    | Accounts left out of every output; replaces the configured list                  |
 | `dated_membership` | `true` or `false`: count a public member on the days of its membership alone     |
+| `repository_pages` | `true` or `false`: add a page per active repository (`site.repository_pages`)    |
 | `tool_version`     | `github-statistics` release to run instead of the runtime pin                    |
 | `use_local_source` | `true` to run the action's own source (pull requests always do)                  |
 
@@ -209,6 +210,7 @@ complete example (design Appendix A):
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
+  "site": { "repository_pages": false },
   "cache": { "directory": null },
   "notify": {
     "degraded": {
@@ -278,6 +280,7 @@ organisation, and the nearest one of a name wins:
 | `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                                   |
 | `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                                 |
 | `GHS_DATED_MEMBERSHIP`      | Variable           | Not passed yet: set `identities.dated_membership` in `GHS_CONFIG`               |
+| `GHS_REPOSITORY_PAGES`      | Variable           | Feeds the `repository_pages` input                                              |
 | `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices                  |
 | `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices                           |
 

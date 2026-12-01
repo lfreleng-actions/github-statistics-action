@@ -61,7 +61,7 @@ def render_targets(
     """
     # Imported here so other commands start without loading matplotlib.
     from github_statistics.render.charts import render_target
-    from github_statistics.series import build_series
+    from github_statistics.series import build_series, page_repositories
 
     config = resolution.config
     root = Path(config.cache.directory or default_cache_dir())
@@ -86,6 +86,24 @@ def render_targets(
                 dropped = _unselected(
                     target, store.scoped_between(series.days[0], series.days[-1])
                 )
+                pages = [
+                    (
+                        repo,
+                        build_series(
+                            store,
+                            config,
+                            target,
+                            until=until,
+                            identities=resolution.identities_for(target),
+                            repo=repo,
+                        ),
+                    )
+                    for repo in (
+                        page_repositories(store, series.days)
+                        if config.site.repository_pages
+                        else ()
+                    )
+                ]
         except StaleStoreError:
             raise fail(
                 f"the store at {path} has another schema version: run `collect` first"
@@ -99,14 +117,17 @@ def render_targets(
                 " leave it out: render without the selection, or `collect` the"
                 " selection into its own --cache-dir"
             )
-        built.append((target, series))
-    for target, series in built:
+        built.append((target, series, pages))
+    out_dir = Path(config.output.directory)
+    for target, series, pages in built:
         try:
-            charts = render_target(
-                series, config, target, Path(config.output.directory), now=now
-            )
+            charts = render_target(series, config, target, out_dir, now=now)
         except ValueError as exc:
             raise fail(str(exc)) from None
+        for repo, repo_series in pages:
+            charts += render_target(
+                repo_series, config, target, out_dir, now=now, repo=repo
+            )
         for chart in charts:
             yield from chart.paths
 

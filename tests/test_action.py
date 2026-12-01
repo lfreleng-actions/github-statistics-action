@@ -37,6 +37,7 @@ INPUTS = {
     "member_orgs",
     "ignore_logins",
     "dated_membership",
+    "repository_pages",
     "tool_version",
     "use_local_source",
 }
@@ -252,14 +253,11 @@ def test_dated_membership_unset_passes_no_flag(tmp_path: Path) -> None:
     assert "--no-dated-membership" not in args
 
 
-PENDING = pytest.mark.xfail(reason="repository pages not yet built", strict=True)
-
-
 @pytest.mark.parametrize(
     ("value", "flags"),
     [
-        pytest.param("true", ["--repository-pages"], marks=PENDING),
-        pytest.param("false", ["--no-repository-pages"], marks=PENDING),
+        ("true", ["--repository-pages"]),
+        ("false", ["--no-repository-pages"]),
         ("", []),
     ],
 )
@@ -274,7 +272,6 @@ def test_repository_pages_reaches_the_tool_as_its_flag(
     assert [arg for arg in args if arg.endswith("repository-pages")] == flags
 
 
-@pytest.mark.xfail(reason="repository pages not yet built", strict=True)
 def test_repository_pages_refuses_another_value(tmp_path: Path) -> None:
     """Any value but ``true``, ``false`` or empty fails before the tool runs."""
     result = _run_script(tmp_path, GHSA_REPOSITORY_PAGES="yes")

@@ -191,3 +191,27 @@ def build_documents(
             "identities": dump(identities),
         },
     }
+
+
+def repository_documents(
+    store: Store,
+    config: Config,
+    target: Target,
+    repo: str,
+    *,
+    until: date,
+    identities: ResolvedIdentities | None = None,
+) -> Documents:
+    """``series`` and ``coverage`` of ``repo`` alone, for its page (§8.5).
+
+    Each carries ``repository`` beside ``owner``; the other documents
+    stay the owner's.
+    """
+    built = build_series(
+        store, config, target, until=until, identities=identities, repo=repo
+    )
+    horizon = runs_horizon(store, target.owner)
+    return {
+        "series": {**_series(target.owner, built), "repository": repo},
+        "coverage": {**_coverage(target.owner, built, horizon), "repository": repo},
+    }

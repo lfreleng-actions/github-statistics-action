@@ -237,6 +237,7 @@ jobs:
           members: ${{ vars.GHS_MEMBERS }}
           member_orgs: ${{ vars.GHS_MEMBER_ORGS }}
           ignore_logins: ${{ vars.GHS_IGNORE_LOGINS }}
+          repository_pages: ${{ vars.GHS_REPOSITORY_PAGES }}
 
       # The store is written in transactions, so a run that failed
       # part-way leaves it consistent and its progress worth keeping.

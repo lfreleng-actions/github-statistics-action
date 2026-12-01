@@ -171,13 +171,17 @@ def _enabled(config: Config) -> list[str]:
 
 
 def _count_items(
-    store: Store, counter: _Counter, metric: str, days: tuple[date, ...]
+    store: Store,
+    counter: _Counter,
+    metric: str,
+    days: tuple[date, ...],
+    repo: str | None,
 ) -> None:
     """Fill the opened and closed vectors of one item metric."""
     for series in SERIES[metric]:
         counter.start(metric, series)
         rows = store.item_day_counts(
-            _ITEM_KINDS[metric], _ITEM_COLUMNS[series], days[0], days[-1]
+            _ITEM_KINDS[metric], _ITEM_COLUMNS[series], days[0], days[-1], repo=repo
         )
         for row in rows:
             actor_class = counter.classify(row.login, row.account_type, row.day)
@@ -185,11 +189,15 @@ def _count_items(
                 counter.add(metric, series, actor_class, row.day, row.count)
 
 
-def _count_reviews(store: Store, counter: _Counter, days: tuple[date, ...]) -> None:
+def _count_reviews(
+    store: Store, counter: _Counter, days: tuple[date, ...], repo: str | None
+) -> None:
     """Fill the approved and changes requested vectors, by reviewer."""
     for series in SERIES[REVIEWS]:
         counter.start(REVIEWS, series)
-        rows = store.review_day_counts(_REVIEW_STATES[series], days[0], days[-1])
+        rows = store.review_day_counts(
+            _REVIEW_STATES[series], days[0], days[-1], repo=repo
+        )
         for row in rows:
             actor_class = counter.classify(row.login, row.account_type, row.day)
             if actor_class is not None:
@@ -197,7 +205,11 @@ def _count_reviews(store: Store, counter: _Counter, days: tuple[date, ...]) -> N
 
 
 def _count_runs(
-    store: Store, counter: _Counter, metrics: list[str], days: tuple[date, ...]
+    store: Store,
+    counter: _Counter,
+    metrics: list[str],
+    days: tuple[date, ...],
+    repo: str | None,
 ) -> None:
     """Fill the workflow and workflow outcome vectors the configuration charts."""
     wanted = [metric for metric in (WORKFLOWS, WORKFLOW_OUTCOMES) if metric in metrics]
@@ -206,7 +218,7 @@ def _count_runs(
     for metric in wanted:
         for series in SERIES[metric]:
             counter.start(metric, series)
-    for row in store.run_day_counts(days[0], days[-1]):
+    for row in store.run_day_counts(days[0], days[-1], repo=repo):
         if row.automation is not None:
             actor_class: ActorClass | None = AUTOMATION_CLASSES[row.automation]
         else:
@@ -232,12 +244,14 @@ def build_series(
     *,
     until: date,
     identities: ResolvedIdentities | None = None,
+    repo: str | None = None,
 ) -> TargetSeries:
     """The daily series, coverage and repository counts of ``target``.
 
     The window is ``config.window.days`` days ending on ``until``.
     ``identities`` defaults to the lists `resolve_identities` gives for
-    ``target``; pass them to apply command-line overrides.
+    ``target``; pass them to apply command-line overrides. With ``repo``
+    the series, coverage and counts are that one repository's (§8.5).
     """
     if identities is None:
         identities = resolve_identities(target, config)
@@ -247,11 +261,13 @@ def build_series(
     counter = _Counter(days, identities, members)
     for metric in (PULL_REQUESTS, ISSUES):
         if metric in metrics:
-            _count_items(store, counter, metric, days)
-    _count_runs(store, counter, metrics, days)
+            _count_items(store, counter, metric, days, repo)
+    _count_runs(store, counter, metrics, days, repo)
     if REVIEWS in metrics:
-        _count_reviews(store, counter, days)
-    scope = [store.in_scope(day) for day in days]
+        _count_reviews(store, counter, days, repo)
+    scope = [
+        [name for name in store.in_scope(day) if repo in (None, name)] for day in days
+    ]
     return TargetSeries(
         owner=target.owner,
         days=days,
