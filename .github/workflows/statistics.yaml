@@ -19,10 +19,6 @@ on:
         description: "Ignore watermarks and re-read the window"
         type: boolean
         default: false
-      use_local_source:
-        description: "Run the action's own source, not the runtime pin"
-        type: boolean
-        default: false
 
 concurrency:
   group: "statistics"
@@ -76,7 +72,6 @@ jobs:
           org: ${{ github.repository_owner }}
           config: ${{ secrets.GHS_CONFIG || vars.GHS_CONFIG }}
           repositories: ${{ inputs.repositories }}
-          use_local_source: ${{ inputs.use_local_source }}
 
       # An empty 'repositories' input would grant the App token the whole
       # installation, private repositories included: the next step runs
@@ -231,7 +226,6 @@ jobs:
           refresh: ${{ inputs.refresh }}
           # 20 minutes under the job timeout for the steps after collection
           max_minutes: "40"
-          use_local_source: ${{ inputs.use_local_source }}
           org_bots: ${{ vars.GHS_ORG_BOTS }}
           external_bots: ${{ vars.GHS_EXTERNAL_BOTS }}
           members: ${{ vars.GHS_MEMBERS }}

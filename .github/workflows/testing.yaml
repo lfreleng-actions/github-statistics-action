@@ -63,7 +63,6 @@ jobs:
         with:
           repo: ${{ github.repository }}
           token: ${{ github.token }}
-          use_local_source: "true"
           budget: "200"
           output_dir: site
 
@@ -94,7 +93,6 @@ jobs:
           command: scope
           repo: ${{ github.repository }}
           token: ${{ github.token }}
-          use_local_source: "true"
 
       - name: "Validate the scope"
         shell: bash
