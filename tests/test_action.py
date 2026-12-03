@@ -115,28 +115,56 @@ def _script_step() -> dict[str, Any]:
     return script
 
 
-def _run_script(tmp_path: Path, **inputs: str) -> subprocess.CompletedProcess[str]:
-    """Run the step's script under bash with a stub ``uvx`` on ``PATH``.
+_TOOL_STUB = (
+    "#!/usr/bin/env bash\n"
+    'printf "%s\\n" "$@" > "$STUB_DIR/args"\n'
+    'printenv GITHUB_TOKEN > "$STUB_DIR/token" || true\n'
+)
+# Each call appends its arguments, tab-separated, to uv_calls, and the
+# version and environment it saw to uv_env; it then provides the tool in
+# the project environment where 'uv sync' would on the runner's platform.
+_UV_STUB = (
+    "#!/usr/bin/env bash\n"
+    '(IFS=$\'\\t\'; printf "%s\\n" "$*") >> "$STUB_DIR/uv_calls"\n'
+    'printf "%s\\t%s\\n" "${SETUPTOOLS_SCM_PRETEND_VERSION-}" '
+    '"${UV_PROJECT_ENVIRONMENT-}" >> "$STUB_DIR/uv_env"\n'
+    'case "${RUNNER_OS-}" in\n'
+    "  Windows) tool=Scripts/github-statistics.exe ;;\n"
+    "  *) tool=bin/github-statistics ;;\n"
+    "esac\n"
+    'mkdir -p "$(dirname "$UV_PROJECT_ENVIRONMENT/$tool")"\n'
+    'cp "$STUB_DIR/bin/tool" "$UV_PROJECT_ENVIRONMENT/$tool"\n'
+)
 
-    The stub records its arguments and ``GITHUB_TOKEN``, so a test can see
-    what reached the tool.
+
+def _write_stub(path: Path, text: str) -> None:
+    """Write an executable stub script."""
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _run_script(tmp_path: Path, **inputs: str) -> subprocess.CompletedProcess[str]:
+    """Run the step's script under bash with stub ``uv`` and ``uvx`` on ``PATH``.
+
+    The tool, whether ``uvx`` runs it or ``uv sync`` installs it, records
+    its arguments and ``GITHUB_TOKEN``, so a test can see what reached it.
+    ``uvx`` also leaves a ``uvx`` file behind, and ``uv`` records each call.
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    uvx = bin_dir / "uvx"
-    uvx.write_text(
-        "#!/usr/bin/env bash\n"
-        'printf "%s\\n" "$@" > "$STUB_DIR/args"\n'
-        'printenv GITHUB_TOKEN > "$STUB_DIR/token" || true\n',
-        encoding="utf-8",
-    )
-    uvx.chmod(0o755)
+    _write_stub(bin_dir / "tool", _TOOL_STUB)
+    _write_stub(bin_dir / "uvx", _TOOL_STUB + 'touch "$STUB_DIR/uvx"\n')
+    _write_stub(bin_dir / "uv", _UV_STUB)
     env = {
         **dict.fromkeys(_script_step()["env"], ""),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "HOME": str(tmp_path),
         "GITHUB_ACTION_PATH": str(tmp_path),
         "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "RUNNER_TEMP": str(tmp_path / "runner-temp"),
+        "RUNNER_OS": "Linux",
+        # Keep git from finding a repository above the action's copy.
+        "GIT_CEILING_DIRECTORIES": str(tmp_path.parent),
         "STUB_DIR": str(tmp_path),
         "GITHUB_TOKEN": TOKEN,
         "GHSA_EVENT_NAME": "pull_request",
@@ -289,3 +317,166 @@ def test_dated_membership_refuses_another_value(tmp_path: Path, value: str) -> N
     assert result.returncode == 1
     assert "dated_membership must be 'true' or 'false'" in result.stdout
     assert not (tmp_path / "args").exists()
+
+
+# Removed by the change that makes the action run its own source.
+_OWN_SOURCE = pytest.mark.xfail(
+    reason="the action does not yet run its own source by default", strict=True
+)
+
+
+def _uv_calls(tmp_path: Path) -> list[list[str]]:
+    """The arguments of each ``uv`` call, in order."""
+    calls = tmp_path / "uv_calls"
+    if not calls.exists():
+        return []
+    return [line.split("\t") for line in calls.read_text("utf-8").splitlines()]
+
+
+def _uv_versions(tmp_path: Path) -> set[str]:
+    """The ``SETUPTOOLS_SCM_PRETEND_VERSION`` each ``uv`` call saw."""
+    lines = (tmp_path / "uv_env").read_text(encoding="utf-8").splitlines()
+    return {line.split("\t")[0] for line in lines}
+
+
+@_OWN_SOURCE
+def test_default_installs_and_runs_the_actions_own_source(tmp_path: Path) -> None:
+    """With no ``tool_version``, the locked source is installed and run."""
+    result = _run_script(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _uv_calls(tmp_path)
+    assert len(calls) == 2
+    for call in calls:
+        assert call[0] == "sync"
+        assert call[call.index("--project") + 1] == str(tmp_path)
+        assert call[call.index("--group") + 1] == "build"
+        assert {"--locked", "--no-dev", "--no-editable"} <= set(call)
+    assert "--no-install-project" in calls[0]
+    assert "--no-build-isolation-package" not in calls[0]
+    second = calls[1]
+    assert second[second.index("--no-build-isolation-package") + 1] == (
+        "github-statistics"
+    )
+    assert "--no-install-project" not in second
+    environment = tmp_path / "runner-temp" / "github-statistics" / "venv"
+    recorded = (tmp_path / "uv_env").read_text(encoding="utf-8").splitlines()
+    assert {line.split("\t")[1] for line in recorded} == {str(environment)}
+    assert (tmp_path / "args").read_text(encoding="utf-8").splitlines()[0] == "run"
+    assert not (tmp_path / "uvx").exists()
+
+
+@_OWN_SOURCE
+def test_scope_runs_the_actions_own_source(tmp_path: Path) -> None:
+    """``scope`` captures the output of the same installed tool."""
+    result = _run_script(tmp_path, GHSA_COMMAND="scope")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(_uv_calls(tmp_path)) == 2
+    assert (tmp_path / "args").read_text(encoding="utf-8").splitlines()[0] == ("scope")
+    assert not (tmp_path / "uvx").exists()
+
+
+@_OWN_SOURCE
+def test_own_source_runs_the_windows_console_script(tmp_path: Path) -> None:
+    """On Windows the environment holds the tool as ``Scripts/*.exe``."""
+    result = _run_script(tmp_path, RUNNER_OS="Windows")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environment = tmp_path / "runner-temp" / "github-statistics" / "venv"
+    assert (environment / "Scripts" / "github-statistics.exe").exists()
+    assert not (environment / "bin").exists()
+    assert (tmp_path / "args").read_text(encoding="utf-8").splitlines()[0] == "run"
+    assert not (tmp_path / "uvx").exists()
+
+
+@_OWN_SOURCE
+@pytest.mark.parametrize(
+    ("ref", "version"),
+    [
+        ("v1.2.3", "1.2.3"),
+        ("1.2.3", "1.2.3"),
+        ("0123456789abcdef0123456789abcdef01234567", "0.0.0+g0123456789ab"),
+        ("main", "0.0.0+dev"),
+    ],
+)
+def test_own_source_version_names_the_pinned_ref(
+    tmp_path: Path, ref: str, version: str
+) -> None:
+    """A release tag gives its version, a commit its SHA, anything else dev."""
+    result = _run_script(tmp_path, GHSA_ACTION_REF=ref)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {version}
+
+
+@_OWN_SOURCE
+def test_own_source_version_falls_back_to_the_checkouts_commit(
+    tmp_path: Path,
+) -> None:
+    """A branch ref in a git checkout gives that checkout's commit."""
+    action = tmp_path / "action"
+    action.mkdir()
+    git = ["git", "-C", str(action), "-c", "core.hooksPath=/dev/null"]
+    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        [
+            *git,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "Test",
+        ],
+        check=True,
+    )
+    head = subprocess.run(  # noqa: S603
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    result = _run_script(
+        tmp_path, GITHUB_ACTION_PATH=str(action), GHSA_ACTION_REF="main"
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {f"0.0.0+g{head[:12]}"}
+
+
+@_OWN_SOURCE
+def test_tool_version_runs_that_release(tmp_path: Path) -> None:
+    """``tool_version`` runs the published release through ``uvx``, on any event."""
+    result = _run_script(tmp_path, GHSA_TOOL_VERSION="1.2.3")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert args[:4] == [
+        "--from",
+        "github-statistics==1.2.3",
+        "github-statistics",
+        "run",
+    ]
+    assert (tmp_path / "uvx").exists()
+    assert _uv_calls(tmp_path) == []
+
+
+@_OWN_SOURCE
+def test_tool_version_refuses_a_value_that_is_not_a_version(tmp_path: Path) -> None:
+    """An invalid ``tool_version`` fails before anything runs."""
+    result = _run_script(tmp_path, GHSA_TOOL_VERSION="1.0; echo")
+
+    assert result.returncode == 1
+    assert "tool_version is not a version" in result.stdout
+    assert not (tmp_path / "args").exists()
+    assert _uv_calls(tmp_path) == []
+
+
+@_OWN_SOURCE
+def test_script_reads_no_pin_file() -> None:
+    """The action's source, not a separate pin file, decides what runs."""
+    assert not re.search(r"runtime.pin", _script_step()["run"])
