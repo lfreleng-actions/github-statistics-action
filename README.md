@@ -52,17 +52,17 @@ renders the charts, writes the JSON exports and the target's pages,
 then writes the landing page. `command: scope` instead resolves the public
 repositories in scope and publishes them as outputs.
 
-The action installs the release named in
-`.github/runtime-pin/requirements.txt`, which Dependabot keeps
-current. `tool_version` overrides the pin; pull requests and
-`use_local_source: "true"` run the action's own source instead.
+The action runs its own source: the tree GitHub fetched for the ref
+you pinned, installed with its dependencies and build backend from
+`uv.lock`, so the ref you pin is the code that runs. `tool_version`
+runs a published `github-statistics` release instead.
 
 ### Inputs
 
 Every input is optional and defaults to the empty string. The action
-passes a flag to the tool when its input holds a value, so an older pinned
-release never receives a flag it does not know. List inputs accept
-commas, spaces or newlines between items.
+passes a flag to the tool when its input holds a value, so an older
+release named by `tool_version` never receives a flag it does not
+know. List inputs accept commas, spaces or newlines between items.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -90,8 +90,7 @@ commas, spaces or newlines between items.
 | `ignore_logins`    | Accounts left out of every output; replaces the configured list                  |
 | `dated_membership` | `true` or `false`: count a public member on the days of its membership alone     |
 | `repository_pages` | `true` or `false`: add a page per active repository (`site.repository_pages`)    |
-| `tool_version`     | `github-statistics` release to run instead of the runtime pin                    |
-| `use_local_source` | `true` to run the action's own source (pull requests always do)                  |
+| `tool_version`     | `github-statistics` release to run instead of the action's own source            |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -262,7 +261,7 @@ on 6 March: membership does not extend through the gap between reads.
 
 `.github/workflows/statistics.yaml` collects, renders and deploys the
 published site every day, and on `workflow_dispatch` with optional
-`repositories`, `refresh` and `use_local_source` inputs. It reads
+`repositories` and `refresh` inputs. It reads
 these from the `production` environment, the repository or the
 organisation, and the nearest one of a name wins:
 

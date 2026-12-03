@@ -1857,8 +1857,9 @@ textures.
 
 ### 9.1 Composite action
 
-Inputs mirror GSR's shape; all optional with empty defaults so that a
-pinned older release never receives a flag it does not know:
+Inputs mirror GSR's shape; all optional with empty defaults so that an
+older release named by `tool_version` never receives a flag it does not
+know:
 
 <!-- markdownlint-disable MD013 -->
 
@@ -1881,8 +1882,7 @@ pinned older release never receives a flag it does not know:
 | `max_minutes`                                                          | Minutes collection may take; unset, no time limit                         |
 | `refresh`                                                              | Ignore watermarks (`run`)                                                 |
 | `strict`                                                               | Exit 2 when a repository was unreadable (`run`)                           |
-| `tool_version`                                                         | Override the runtime pin                                                  |
-| `use_local_source`                                                     | Run the checked-out source (pull requests do this automatically)          |
+| `tool_version`                                                         | Run a published release instead of the action's own source                |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -1897,25 +1897,37 @@ never as script text. The action carries the token as `GITHUB_TOKEN`,
 so a configuration used with the action leaves `token_env` at its
 default. `refresh` and `strict` reach `run` alone; with
 `command: scope` the action fails when either is `true`.
-Pull requests and `use_local_source` run the action's own source;
-otherwise `tool_version`, then the runtime pin, names the release
-`uvx` runs.
+With `tool_version` empty, the action runs its own source: the tree
+the runner fetched for the ref the caller pinned
+(`$GITHUB_ACTION_PATH`). Two `uv sync` calls install it into an
+environment under `$RUNNER_TEMP`, outside the caller's workspace. The
+first installs the dependencies and the `build` group, which mirrors
+`[build-system] requires`, from `uv.lock`; the second builds the
+project alone without build isolation, against that locked backend.
+hatch-vcs reads the version from git, which the runner's copy of an
+action lacks, so the action names it instead: a release tag gives its
+version, a commit `0.0.0+g` and the first 12 characters of its SHA,
+and any other ref `0.0.0+dev`. A non-empty `tool_version` runs that
+published release through `uvx` instead, on every event.
 
-The runtime pin lives in `.github/runtime-pin/requirements.txt` and
-Dependabot's `pip` ecosystem (daily check, seven-day cooldown) proposes
-bumps as pull requests, as GSR does (§14, decision 6). A maintainer
-approves every bump, and a release gets a week to show problems before the
-production job runs it. A tag-triggered workflow that opens the bump
-pull request at once through the org App is the fallback if the
-cooldown proves too slow.
+The ref a caller pins is then the code that runs, and the lock decides
+every package, the build backend included (§14, decision 6). This
+replaces a runtime pin: a requirements file naming a published
+release, which Dependabot bumped after a seven-day cooldown. Under it
+a release reached the action a week late unless someone raised the
+bump by hand, and a tag could never name its own release, which
+reached PyPI after the tag existed. Now a release needs no
+follow-up bump. The cost: `statistics.yaml` and `testing.yaml` call
+the action from the repository's own tree, so the daily site runs
+`main`, not the last release.
 
 ### 9.2 Daily workflow
 
 `statistics.yaml`, scheduled daily (05:00 UTC, before GSR's 09:00 so
 the two never compete for the same token's budget) plus
-`workflow_dispatch` with `repositories`, `use_local_source` and `refresh`
-inputs. One run at a time (`concurrency` group `statistics`, never
-cancelled in progress); top-level `permissions: {}`, each job granting
+`workflow_dispatch` with `repositories` and `refresh` inputs. One run
+at a time (`concurrency` group `statistics`, never cancelled in
+progress); top-level `permissions: {}`, each job granting
 its own. Every job starts with harden-runner in block mode on the
 organisation's egress allow-list, read from `lfreleng-actions/.github`
 at a pinned commit named in full, so a fork reads the same list.
@@ -2136,7 +2148,8 @@ so.
 - Third-party browser assets carry a pinned version and SRI hashes; the
   tool downloads
   nothing at run time except from `api.github.com`.
-- The runtime pin advances through a reviewed pull request alone.
+- The action runs the reviewed source of the ref its caller pins, and
+  builds it against the backend `uv.lock` names, never a newer release.
 - `aislop`, `prek` and the gitlint rules gate every change; expected-fail
   tests precede their implementation per the org's commit rules.
 
@@ -2203,7 +2216,7 @@ Settled in review on 2026-11-16, in the order asked.
 | 3   | CI pair                       | Workflow runs vs jobs by default; succeeded vs failed as an optional chart                                                  | §6.4            |
 | 4   | Launch scope and site         | `lfreleng-actions` alone, on this repository's Pages site through `deploy-pages`; more organisations after it proves itself | §9.2            |
 | 5   | Token                         | The existing org App, minted for the resolved public repositories alone, read permissions, no organisation permission       | §9.2, §9.4      |
-| 6   | Runtime pin                   | Dependabot-managed, seven-day cooldown; a tag-triggered bump PR as the fallback if that proves too slow                     | §9.1            |
+| 6   | Runtime source                | The action's own source at the ref the caller pins, installed from `uv.lock`; `tool_version` runs a published release       | §9.1            |
 | 7   | Store encryption              | Encrypt when `GHS_STORE_KEY` exists, skip caching with a notice when not; `lfreleng-actions` sets the secret                | §9.3            |
 | 8   | Window end                    | Yesterday, so every bar is a complete day                                                                                   | §7.3            |
 | 9   | Unknown closers               | Counted under "all" and in no class; they drive no default chart since decision 2                                           | §6.3            |

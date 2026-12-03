@@ -6,9 +6,9 @@
 name: "📊 GitHub Statistics"
 description: "Daily activity charts for GitHub organisations and repositories"
 # Every input defaults to the empty string, and a flag reaches the tool
-# only when its input is set: a non-empty default would be passed to
-# whichever published release the runtime pin installs, and an older
-# release would fail on a flag it does not know.
+# only when its input is set: a non-empty default would also reach a
+# release named by tool_version, and a release older than the flag
+# would fail on it.
 
 inputs:
   command:
@@ -100,11 +100,8 @@ inputs:
     required: false
     default: ""
   tool_version:
-    description: "github-statistics release to run instead of the runtime pin"
-    required: false
-    default: ""
-  use_local_source:
-    description: "'true' to run the action's own source (as pull requests do)"
+    description: >-
+      github-statistics release to run instead of the action's own source
     required: false
     default: ""
 
@@ -170,8 +167,7 @@ runs:
         GHSA_DATED_MEMBERSHIP: ${{ inputs.dated_membership }}
         GHSA_REPOSITORY_PAGES: ${{ inputs.repository_pages }}
         GHSA_TOOL_VERSION: ${{ inputs.tool_version }}
-        GHSA_USE_LOCAL_SOURCE: ${{ inputs.use_local_source }}
-        GHSA_EVENT_NAME: ${{ github.event_name }}
+        GHSA_ACTION_REF: ${{ github.action_ref }}
       run: |
         # GitHub statistics
         set -euo pipefail
@@ -190,30 +186,48 @@ runs:
           *) error "command must be 'run' or 'scope'" ;;
         esac
 
-        # Pull requests run the action's own source, so a change is tested
-        # before any release carries it.
-        if [ "$GHSA_EVENT_NAME" = "pull_request" ] ||
-          [ "$GHSA_USE_LOCAL_SOURCE" = "true" ]; then
-          GHSA_SOURCE="$GITHUB_ACTION_PATH"
-          if [ ! -e "$GITHUB_ACTION_PATH/.git" ]; then
-            export SETUPTOOLS_SCM_PRETEND_VERSION="0.0.0"
-          fi
-        elif [ -n "$GHSA_TOOL_VERSION" ]; then
+        if [ -n "$GHSA_TOOL_VERSION" ]; then
           if [[ ! "$GHSA_TOOL_VERSION" =~ ^[A-Za-z0-9.+!_-]+$ ]]; then
             error "tool_version is not a version"
           fi
-          GHSA_SOURCE="github-statistics==${GHSA_TOOL_VERSION}"
+          GHSA_TOOL=(uvx --from "github-statistics==${GHSA_TOOL_VERSION}"
+            github-statistics)
         else
-          GHSA_PIN_FILE="$GITHUB_ACTION_PATH/.github/runtime-pin/requirements.txt"
-          if [ ! -f "$GHSA_PIN_FILE" ]; then
-            error "runtime pin file not found: $GHSA_PIN_FILE"
-          fi
-          GHSA_SOURCE="$(
-            grep -m1 -E '^github-statistics==' "$GHSA_PIN_FILE" || true
-          )"
-          GHSA_SOURCE="${GHSA_SOURCE%%[[:space:]#]*}"
-          if [ -z "$GHSA_SOURCE" ]; then
-            error "no github-statistics== pin in $GHSA_PIN_FILE"
+          # Run the action's own source: the tree the runner fetched for
+          # the ref the caller pinned, installed from its uv.lock.
+          #
+          # hatch-vcs takes the version from git, which the runner's copy
+          # of an action lacks. Name what runs instead: a release tag gives
+          # its version, a commit its abbreviated SHA.
+          version=""
+          for ref in "$GHSA_ACTION_REF" \
+            "$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD 2>/dev/null || true)"
+          do
+            if [[ "$ref" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              version="${BASH_REMATCH[1]}"
+              break
+            elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+              version="0.0.0+g${ref:0:12}"
+              break
+            fi
+          done
+          export SETUPTOOLS_SCM_PRETEND_VERSION="${version:-0.0.0+dev}"
+          # Outside the action's directory, which for './' is the caller's
+          # workspace.
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/github-statistics/venv"
+          # Dependencies and the build backend from uv.lock first, then the
+          # project alone, built without isolation against that locked
+          # backend.
+          uv_args=(--project "$GITHUB_ACTION_PATH" --no-config --locked
+            --no-dev --group build --no-editable --quiet)
+          uv sync "${uv_args[@]}" --no-install-project
+          uv sync "${uv_args[@]}" \
+            --no-build-isolation-package github-statistics
+          # A Windows environment keeps its console scripts in Scripts/.
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            GHSA_TOOL=("$UV_PROJECT_ENVIRONMENT/Scripts/github-statistics.exe")
+          else
+            GHSA_TOOL=("$UV_PROJECT_ENVIRONMENT/bin/github-statistics")
           fi
         fi
 
@@ -297,13 +311,13 @@ runs:
 
         if [ "$GHSA_COMMAND" = "run" ]; then
           # run writes its own outputs to $GITHUB_OUTPUT.
-          uvx --from "$GHSA_SOURCE" github-statistics "${GHSA_ARGS[@]}"
+          "${GHSA_TOOL[@]}" "${GHSA_ARGS[@]}"
           exit 0
         fi
 
         GHSA_ARGS+=(--format csv)
         GHSA_NAMES="$(
-          uvx --from "$GHSA_SOURCE" github-statistics "${GHSA_ARGS[@]}"
+          "${GHSA_TOOL[@]}" "${GHSA_ARGS[@]}"
         )"
         GHSA_COUNT=0
         if [ -n "$GHSA_NAMES" ]; then

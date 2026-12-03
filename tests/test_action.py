@@ -39,7 +39,6 @@ INPUTS = {
     "dated_membership",
     "repository_pages",
     "tool_version",
-    "use_local_source",
 }
 OUTPUTS = {
     "site_dir",
@@ -69,7 +68,7 @@ def _steps() -> list[dict[str, Any]]:
 
 
 def test_inputs_are_optional_and_default_to_the_empty_string() -> None:
-    """A non-empty default would reach whatever release the pin installs."""
+    """A non-empty default would reach a ``tool_version`` release too."""
     inputs = _action()["inputs"]
 
     assert set(inputs) == INPUTS
@@ -167,7 +166,6 @@ def _run_script(tmp_path: Path, **inputs: str) -> subprocess.CompletedProcess[st
         "GIT_CEILING_DIRECTORIES": str(tmp_path.parent),
         "STUB_DIR": str(tmp_path),
         "GITHUB_TOKEN": TOKEN,
-        "GHSA_EVENT_NAME": "pull_request",
         "GHSA_OUTPUT_DIR": "site",
         **inputs,
     }
@@ -319,12 +317,6 @@ def test_dated_membership_refuses_another_value(tmp_path: Path, value: str) -> N
     assert not (tmp_path / "args").exists()
 
 
-# Removed by the change that makes the action run its own source.
-_OWN_SOURCE = pytest.mark.xfail(
-    reason="the action does not yet run its own source by default", strict=True
-)
-
-
 def _uv_calls(tmp_path: Path) -> list[list[str]]:
     """The arguments of each ``uv`` call, in order."""
     calls = tmp_path / "uv_calls"
@@ -339,7 +331,6 @@ def _uv_versions(tmp_path: Path) -> set[str]:
     return {line.split("\t")[0] for line in lines}
 
 
-@_OWN_SOURCE
 def test_default_installs_and_runs_the_actions_own_source(tmp_path: Path) -> None:
     """With no ``tool_version``, the locked source is installed and run."""
     result = _run_script(tmp_path)
@@ -366,7 +357,6 @@ def test_default_installs_and_runs_the_actions_own_source(tmp_path: Path) -> Non
     assert not (tmp_path / "uvx").exists()
 
 
-@_OWN_SOURCE
 def test_scope_runs_the_actions_own_source(tmp_path: Path) -> None:
     """``scope`` captures the output of the same installed tool."""
     result = _run_script(tmp_path, GHSA_COMMAND="scope")
@@ -377,7 +367,6 @@ def test_scope_runs_the_actions_own_source(tmp_path: Path) -> None:
     assert not (tmp_path / "uvx").exists()
 
 
-@_OWN_SOURCE
 def test_own_source_runs_the_windows_console_script(tmp_path: Path) -> None:
     """On Windows the environment holds the tool as ``Scripts/*.exe``."""
     result = _run_script(tmp_path, RUNNER_OS="Windows")
@@ -390,7 +379,6 @@ def test_own_source_runs_the_windows_console_script(tmp_path: Path) -> None:
     assert not (tmp_path / "uvx").exists()
 
 
-@_OWN_SOURCE
 @pytest.mark.parametrize(
     ("ref", "version"),
     [
@@ -410,7 +398,6 @@ def test_own_source_version_names_the_pinned_ref(
     assert _uv_versions(tmp_path) == {version}
 
 
-@_OWN_SOURCE
 def test_own_source_version_falls_back_to_the_checkouts_commit(
     tmp_path: Path,
 ) -> None:
@@ -448,7 +435,6 @@ def test_own_source_version_falls_back_to_the_checkouts_commit(
     assert _uv_versions(tmp_path) == {f"0.0.0+g{head[:12]}"}
 
 
-@_OWN_SOURCE
 def test_tool_version_runs_that_release(tmp_path: Path) -> None:
     """``tool_version`` runs the published release through ``uvx``, on any event."""
     result = _run_script(tmp_path, GHSA_TOOL_VERSION="1.2.3")
@@ -465,7 +451,6 @@ def test_tool_version_runs_that_release(tmp_path: Path) -> None:
     assert _uv_calls(tmp_path) == []
 
 
-@_OWN_SOURCE
 def test_tool_version_refuses_a_value_that_is_not_a_version(tmp_path: Path) -> None:
     """An invalid ``tool_version`` fails before anything runs."""
     result = _run_script(tmp_path, GHSA_TOOL_VERSION="1.0; echo")
@@ -476,7 +461,6 @@ def test_tool_version_refuses_a_value_that_is_not_a_version(tmp_path: Path) -> N
     assert _uv_calls(tmp_path) == []
 
 
-@_OWN_SOURCE
 def test_script_reads_no_pin_file() -> None:
     """The action's source, not a separate pin file, decides what runs."""
     assert not re.search(r"runtime.pin", _script_step()["run"])
