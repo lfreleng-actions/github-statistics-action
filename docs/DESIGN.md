@@ -1909,11 +1909,17 @@ a local project leaves out its source and the version the action
 names for it, so where the uv cache outlives a job and a later job
 reuses the action's directory, such as on a self-hosted runner, uv
 would otherwise install a wheel built from an earlier revision.
-hatch-vcs reads the version from git, which the runner's copy of an
-action lacks, so the action names it instead: a release tag gives its
-version, a commit `0.0.0+g` and the first 12 characters of its SHA,
-and any other ref `0.0.0+dev`. A non-empty `tool_version` runs that
-published release through `uvx` instead, on every event.
+hatch-vcs reads the version from git. Where the action's directory is
+a git work tree whose history reaches a release tag (`v` and a
+digit), as in `statistics.yaml`, which checks out the full history
+with `fetch-depth: 0` and calls the action as `./`, the action leaves
+the version to hatch-vcs: `0.4.1.dev3` three commits past `v0.4.0`,
+or `0.4.0` at the tag. The runner's copy of a remote action has no
+git, nor does a shallow checkout reach a tag, so there the action
+names the version instead: a release tag gives its version, a commit
+`0.0.0+g` and the first 12 characters of its SHA, and any other ref
+`0.0.0+dev`. A non-empty `tool_version` runs that published release
+through `uvx` instead, on every event.
 
 The ref a caller pins is then the code that runs, and the lock decides
 every package, the build backend included (§14, decision 6). This
@@ -1940,7 +1946,8 @@ Jobs:
 
 1. **build** (`environment: production`; `contents: read`,
    `actions: read` for the store artifact, `pages: write`): checkout
-   with `persist-credentials: false`; `configure-pages`; resolve the
+   with `persist-credentials: false` and `fetch-depth: 0`, so the
+   release tags reach the action's version (§9.1); `configure-pages`; resolve the
    scope with the job's own `GITHUB_TOKEN` (the action's
    `command: scope`; public repositories need no more); a guard step
    that fails the job unless `repository_count` holds a whole number

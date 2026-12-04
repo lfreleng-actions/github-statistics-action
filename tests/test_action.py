@@ -490,7 +490,6 @@ def test_own_source_version_names_a_commit_in_a_checkout_without_tags(
     assert "fatal" not in result.stdout + result.stderr
 
 
-@pytest.mark.xfail(strict=True)
 @pytest.mark.parametrize("ref", ["", "commit"])
 def test_own_source_version_comes_from_git_past_a_release_tag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str

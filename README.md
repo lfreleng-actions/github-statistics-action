@@ -57,8 +57,12 @@ you pinned, installed with its dependencies and build backend from
 `uv.lock`, so the ref you pin is the code that runs. The action
 rebuilds its own package on every run, since uv would otherwise reuse
 a wheel cached from an earlier revision where its cache outlives a
-job. `tool_version` runs a published `github-statistics` release
-instead.
+job. The tool reports the version of the ref you pinned: a release
+tag gives its version and a commit `0.0.0+g` and its abbreviated SHA.
+Called as `./` from a checkout whose history reaches a release tag
+(`fetch-depth: 0`), it reports the version hatch-vcs derives from git,
+such as `0.4.1.dev3` three commits past `v0.4.0`. `tool_version` runs
+a published `github-statistics` release instead.
 
 ### Inputs
 

@@ -196,22 +196,27 @@ runs:
           # Run the action's own source: the tree the runner fetched for
           # the ref the caller pinned, installed from its uv.lock.
           #
-          # hatch-vcs takes the version from git, which the runner's copy
-          # of an action lacks. Name what runs instead: a release tag gives
-          # its version, a commit its abbreviated SHA.
-          version=""
-          for ref in "$GHSA_ACTION_REF" \
-            "$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD 2>/dev/null || true)"
-          do
-            if [[ "$ref" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              version="${BASH_REMATCH[1]}"
-              break
-            elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-              version="0.0.0+g${ref:0:12}"
-              break
-            fi
-          done
-          export SETUPTOOLS_SCM_PRETEND_VERSION="${version:-0.0.0+dev}"
+          # hatch-vcs takes the version from git. Where the action's
+          # directory is a work tree whose history reaches a release tag,
+          # such as a full checkout used as './', let it. The runner's copy
+          # of a remote action has no git, so name what runs instead: a
+          # release tag gives its version, a commit its abbreviated SHA.
+          if ! git -C "$GITHUB_ACTION_PATH" describe --tags --match 'v[0-9]*' \
+            --abbrev=0 > /dev/null 2>&1; then
+            version=""
+            head="$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD 2>/dev/null ||
+              true)"
+            for ref in "$GHSA_ACTION_REF" "$head"; do
+              if [[ "$ref" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                version="${BASH_REMATCH[1]}"
+                break
+              elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+                version="0.0.0+g${ref:0:12}"
+                break
+              fi
+            done
+            export SETUPTOOLS_SCM_PRETEND_VERSION="${version:-0.0.0+dev}"
+          fi
           # Outside the action's directory, which for './' is the caller's
           # workspace.
           export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/github-statistics/venv"
