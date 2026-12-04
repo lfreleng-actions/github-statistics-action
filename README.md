@@ -54,8 +54,11 @@ repositories in scope and publishes them as outputs.
 
 The action runs its own source: the tree GitHub fetched for the ref
 you pinned, installed with its dependencies and build backend from
-`uv.lock`, so the ref you pin is the code that runs. `tool_version`
-runs a published `github-statistics` release instead.
+`uv.lock`, so the ref you pin is the code that runs. The action
+rebuilds its own package on every run, since uv would otherwise reuse
+a wheel cached from an earlier revision where its cache outlives a
+job. `tool_version` runs a published `github-statistics` release
+instead.
 
 ### Inputs
 

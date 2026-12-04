@@ -1904,6 +1904,11 @@ environment under `$RUNNER_TEMP`, outside the caller's workspace. The
 first installs the dependencies and the `build` group, which mirrors
 `[build-system] requires`, from `uv.lock`; the second builds the
 project alone without build isolation, against that locked backend.
+The second call rebuilds the project on every run: uv's cache key for
+a local project leaves out its source and the version the action
+names for it, so where the uv cache outlives a job and a later job
+reuses the action's directory, such as on a self-hosted runner, uv
+would otherwise install a wheel built from an earlier revision.
 hatch-vcs reads the version from git, which the runner's copy of an
 action lacks, so the action names it instead: a release tag gives its
 version, a commit `0.0.0+g` and the first 12 characters of its SHA,

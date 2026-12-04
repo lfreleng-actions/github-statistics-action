@@ -217,12 +217,15 @@ runs:
           export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/github-statistics/venv"
           # Dependencies and the build backend from uv.lock first, then the
           # project alone, built without isolation against that locked
-          # backend.
+          # backend. uv's cache key for a local project leaves out its
+          # source and the pretend version, so rebuild it rather than
+          # reuse a wheel cached from an earlier revision.
           uv_args=(--project "$GITHUB_ACTION_PATH" --no-config --locked
             --no-dev --group build --no-editable --quiet)
           uv sync "${uv_args[@]}" --no-install-project
           uv sync "${uv_args[@]}" \
-            --no-build-isolation-package github-statistics
+            --no-build-isolation-package github-statistics \
+            --reinstall-package github-statistics
           # A Windows environment keeps its console scripts in Scripts/.
           if [ "${RUNNER_OS:-}" = "Windows" ]; then
             GHSA_TOOL=("$UV_PROJECT_ENVIRONMENT/Scripts/github-statistics.exe")
