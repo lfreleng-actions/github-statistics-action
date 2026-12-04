@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -408,34 +409,64 @@ def test_own_source_version_names_the_pinned_ref(
     assert _uv_versions(tmp_path) == {version}
 
 
+def _git_checkout(
+    path: Path, tag: str | None = None, commits_after_tag: int = 0
+) -> str:
+    """Make ``path`` a git work tree and return the commit at its ``HEAD``.
+
+    The first commit carries ``tag``, an annotated tag as a release has,
+    when one is given; ``commits_after_tag`` more commits follow it.
+    """
+    path.mkdir()
+    git = [
+        "git",
+        "-C",
+        str(path),
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "tag.gpgsign=false",
+    ]
+    commit = [*git, "commit", "-q", "--allow-empty", "-m", "Test"]
+    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
+    subprocess.run(commit, check=True)  # noqa: S603
+    if tag is not None:
+        subprocess.run([*git, "tag", "-a", "-m", tag, tag], check=True)  # noqa: S603
+    for _ in range(commits_after_tag):
+        subprocess.run(commit, check=True)  # noqa: S603
+    return subprocess.run(  # noqa: S603
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def _hatch_vcs_version(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The version hatch-vcs gives ``root`` under the project's own settings.
+
+    No ``SETUPTOOLS_SCM_PRETEND_VERSION`` is set, as when the action sets
+    none. Skips when the ``build`` group is not installed.
+    """
+    version_source = pytest.importorskip("hatch_vcs.version_source")
+    with (Path(__file__).resolve().parent.parent / "pyproject.toml").open(
+        "rb"
+    ) as handle:
+        config = tomllib.load(handle)["tool"]["hatch"]["version"]
+    monkeypatch.delenv("SETUPTOOLS_SCM_PRETEND_VERSION", raising=False)
+    source = version_source.VCSVersionSource(str(root), config)
+    return str(source.get_version_data()["version"])
+
+
 def test_own_source_version_falls_back_to_the_checkouts_commit(
     tmp_path: Path,
 ) -> None:
     """A branch ref in a git checkout gives that checkout's commit."""
     action = tmp_path / "action"
-    action.mkdir()
-    git = ["git", "-C", str(action), "-c", "core.hooksPath=/dev/null"]
-    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
-    subprocess.run(  # noqa: S603
-        [
-            *git,
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "Test",
-        ],
-        check=True,
-    )
-    head = subprocess.run(  # noqa: S603
-        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
-    ).stdout.strip()
+    head = _git_checkout(action)
 
     result = _run_script(
         tmp_path, GITHUB_ACTION_PATH=str(action), GHSA_ACTION_REF="main"
@@ -443,6 +474,42 @@ def test_own_source_version_falls_back_to_the_checkouts_commit(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert _uv_versions(tmp_path) == {f"0.0.0+g{head[:12]}"}
+
+
+def test_own_source_version_names_a_commit_in_a_checkout_without_tags(
+    tmp_path: Path,
+) -> None:
+    """A work tree with no release tag in its history keeps the commit's SHA."""
+    action = tmp_path / "action"
+    head = _git_checkout(action, tag="nightly", commits_after_tag=1)
+
+    result = _run_script(tmp_path, GITHUB_ACTION_PATH=str(action), GHSA_ACTION_REF=head)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {f"0.0.0+g{head[:12]}"}
+    assert "fatal" not in result.stdout + result.stderr
+
+
+@pytest.mark.xfail(strict=True)
+@pytest.mark.parametrize("ref", ["", "commit"])
+def test_own_source_version_comes_from_git_past_a_release_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str
+) -> None:
+    """A work tree whose history holds a release tag lets hatch-vcs decide."""
+    action = tmp_path / "action"
+    head = _git_checkout(action, tag="v0.4.0", commits_after_tag=3)
+
+    result = _run_script(
+        tmp_path,
+        GITHUB_ACTION_PATH=str(action),
+        GHSA_ACTION_REF=head if ref == "commit" else ref,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {""}
+    second = _uv_calls(tmp_path)[1]
+    assert second[second.index("--reinstall-package") + 1] == "github-statistics"
+    assert _hatch_vcs_version(action, monkeypatch) == "0.4.1.dev3"
 
 
 def test_tool_version_runs_that_release(tmp_path: Path) -> None:
