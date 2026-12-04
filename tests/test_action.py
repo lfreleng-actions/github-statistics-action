@@ -357,7 +357,6 @@ def test_default_installs_and_runs_the_actions_own_source(tmp_path: Path) -> Non
     assert not (tmp_path / "uvx").exists()
 
 
-@pytest.mark.xfail(reason="the project is not yet rebuilt", strict=True)
 def test_own_source_rebuilds_the_project_on_every_run(tmp_path: Path) -> None:
     """The second ``uv sync`` rebuilds the project, not a cached wheel."""
     result = _run_script(tmp_path)
