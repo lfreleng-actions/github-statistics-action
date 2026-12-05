@@ -206,7 +206,6 @@ _DEEP = "[" * 100_000 + "]" * 100_000
 _NESTED = "[" * 600 + "]" * 600
 
 
-@pytest.mark.xfail(strict=True, reason="loads leaks RecursionError and ValueError")
 @pytest.mark.parametrize(
     "raw",
     [
@@ -241,7 +240,6 @@ def test_loads_refuses_documents_it_cannot_read(raw: str) -> None:
         loads(raw)
 
 
-@pytest.mark.xfail(strict=True, reason="Python's $ matches before a final newline")
 @pytest.mark.parametrize(
     "document",
     [
