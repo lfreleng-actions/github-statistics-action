@@ -239,7 +239,6 @@ async def test_foreign_host_refused() -> None:
         assert not respx.calls
 
 
-@pytest.mark.xfail(strict=True, reason="an upper-case scheme is read as a path")
 def test_resolve_reads_the_scheme_case_insensitively() -> None:
     """An absolute URL is one whatever the case of its scheme.
 
@@ -254,7 +253,6 @@ def test_resolve_reads_the_scheme_case_insensitively() -> None:
             transport.resolve(url)
 
 
-@pytest.mark.xfail(strict=True, reason="an undecodable IDNA host escapes")
 def test_resolve_refuses_a_host_idna_cannot_decode() -> None:
     """A host ``httpx.URL.host`` cannot IDNA-decode is refused, not raised.
 
@@ -779,7 +777,6 @@ async def test_redirect_followed_only_within_origin() -> None:
     assert not evil.called
 
 
-@pytest.mark.xfail(strict=True, reason="a bad Location escapes as ValueError")
 async def test_redirect_to_an_unparseable_location_is_a_client_error() -> None:
     """A ``Location`` urllib cannot join raises `ClientError`, as errors.py promises.
 
@@ -795,7 +792,6 @@ async def test_redirect_to_an_unparseable_location_is_a_client_error() -> None:
                 await transport.request("GET", "/old")
 
 
-@pytest.mark.xfail(strict=True, reason="httpx's own Location join escapes")
 async def test_redirect_to_a_location_httpx_cannot_join_is_a_client_error() -> None:
     """A relative ``Location`` urllib cannot join raises `ClientError` too.
 

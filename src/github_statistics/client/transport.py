@@ -213,15 +213,15 @@ class Transport:
         A path joins ``api_url``. An absolute URL, such as one from a
         ``Link`` header, must share the scheme, host and port of
         ``api_url``, so neither a header nor a crafted URL can send the
-        token elsewhere.
+        token elsewhere. A scheme is read in any case, as RFC 3986 has it.
         """
-        if url.startswith(("http://", "https://")):
+        if url[:8].lower().startswith(("http://", "https://")):
             target = httpx.URL(url)
         else:
             target = httpx.URL(self.api_url + "/" + url.lstrip("/"))
-        if origin(target) != self._origin:
+        if (found := origin(target)) != self._origin:
             raise ForeignHostError(
-                f"refusing a request to {target.host!r}: the API host is "
+                f"refusing a request to {found[1]!r}: the API host is "
                 f"{self._origin[1]!r}"
             )
         return target
@@ -295,7 +295,12 @@ class Transport:
             ):
                 return response
             await response.aclose()
-            call = _Call(self.resolve(str(call.target.join(location))), call.headers)
+            try:
+                joined = call.target.join(location)
+            except (httpx.InvalidURL, ValueError):
+                where = call.target.copy_with(query=None)
+                raise TransportError(f"{call.method} {where}: bad Location") from None
+            call = _Call(self.resolve(str(joined)), call.headers)
             hops += 1
             log.debug("following %s to %s", response.status_code, call.target.path)
 
@@ -404,8 +409,10 @@ class Transport:
             except UNSENT:
                 self._ledger.refund(rest=chargeable)
                 raise
-            except BaseException:
+            except BaseException as exc:
                 progress.sent = True
+                if isinstance(exc, (ValueError, httpx.InvalidURL)):  # bad Location
+                    raise TransportError(f"{label}: {type(exc).__name__}") from None
                 raise
             progress.sent = True
             if response.status_code == 401:
