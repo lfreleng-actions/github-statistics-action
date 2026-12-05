@@ -139,6 +139,18 @@ def test_repository_dir_keeps_distinct_names_apart(tmp_path: Path) -> None:
         assert not path.name.startswith((".", "-"))
 
 
+@pytest.mark.xfail(strict=True, reason="a lone surrogate has no UTF-8 bytes")
+def test_repository_component_escapes_a_lone_surrogate() -> None:
+    """A lone surrogate becomes ``~xx`` escapes like any other unsafe character.
+
+    JSON can carry one as ``\\ud800``. Found by ``fuzz/fuzz_paths.py``.
+    """
+    from github_statistics.store.paths import repository_component
+
+    assert repository_component("a\ud800") == "a~ed~a0~80"
+    assert repository_component("\udcff") == "~ed~b3~bf"
+
+
 def test_item_round_trip_and_enrichment() -> None:
     """Items survive a round trip and enrichment marks them read."""
     from github_statistics.store import Enrichment

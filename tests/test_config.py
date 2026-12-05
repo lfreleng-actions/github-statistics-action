@@ -202,6 +202,65 @@ def test_loads_rejects_garbage(raw: str) -> None:
         loads(raw)
 
 
+_DEEP = "[" * 100_000 + "]" * 100_000
+_NESTED = "[" * 600 + "]" * 600
+
+
+@pytest.mark.xfail(strict=True, reason="loads leaks RecursionError and ValueError")
+@pytest.mark.parametrize(
+    "raw",
+    [
+        _DEEP,
+        '{"a":' * 50_000 + "1" + "}" * 50_000,
+        base64.b64encode(_DEEP.encode()).decode(),
+        '{"targets": [{"owner": "acme"}], "render": {"width": ' + "9" * 5000 + "}}",
+        _raw(classes=[json.loads(_NESTED), json.loads(_NESTED)]),
+        '{"targets": [{"owner": "acme", "include": ["\\ud801\udcff"]}]}',
+    ],
+    ids=[
+        "deep-array",
+        "deep-object",
+        "deep-base64",
+        "long-integer",
+        "deep-unique",
+        "invalid-utf8",
+    ],
+)
+def test_loads_refuses_documents_it_cannot_read(raw: str) -> None:
+    """Deep nesting, a huge number or text not in UTF-8 raises `ConfigError` only.
+
+    Invalid UTF-8 reaches `loads` from ``GHS_CONFIG`` or ``--config-data`` as
+    lone surrogates, and one beside an escaped ``\\ud801`` would load back
+    from `dump` as a different, paired character.
+
+    Found by ``fuzz/fuzz_config.py``.
+    """
+    from github_statistics.config import ConfigError, loads
+
+    with pytest.raises(ConfigError):
+        loads(raw)
+
+
+@pytest.mark.xfail(strict=True, reason="Python's $ matches before a final newline")
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"targets": [{"owner": "acme\n"}]},
+        _doc(render={"palette": {"opened": "#000000\n"}}),
+    ],
+    ids=["owner", "palette"],
+)
+def test_schema_patterns_match_the_whole_value(document: dict[str, Any]) -> None:
+    """A trailing newline does not satisfy a pattern anchored with ``$``.
+
+    Found by ``fuzz/fuzz_config.py``.
+    """
+    from github_statistics.config import ConfigError, loads
+
+    with pytest.raises(ConfigError, match="does not match"):
+        loads(json.dumps(document))
+
+
 def test_notify_thresholds_default_and_override() -> None:
     """Unset thresholds take the defaults; a set one replaces its default."""
     from github_statistics.config import loads
