@@ -356,6 +356,20 @@ uv run pytest
 uv run github-statistics --version
 ```
 
+Three [Atheris](https://github.com/google/atheris) harnesses in
+`fuzz/` check contracts that take untrusted text: `fuzz_config.py`
+the configuration loader, `fuzz_resolve.py` that a request URL or a
+redirect `Location` never leaves the API origin, and `fuzz_paths.py`
+the cache paths built from host, owner and repository names. The test
+suite replays their seeds. To fuzz, install Atheris into the
+environment and run a harness from the repository root, or pass it an
+input file to replay that one input:
+
+```bash
+uv pip install atheris
+uv run python fuzz/fuzz_config.py -max_total_time=60
+```
+
 Install the commit hooks with [prek](https://prek.j178.dev/), then
 run them against the files a change touches:
 

@@ -2183,6 +2183,9 @@ so.
   colours follow series).
 - **Store**: transaction rollback on failure, schema drop on version
   mismatch, path sanitisation.
+- **Fuzz**: Atheris harnesses in `fuzz/` for configuration loading,
+  request URL containment and cache paths; the unit suite replays
+  their seeds and checks each oracle rejects a broken result.
 - **Renderer**: a small-size render per chart type checked for
   structural facts (polygon counts, gap columns present, legend
   entries) and a determinism check (two renders of the same input are
