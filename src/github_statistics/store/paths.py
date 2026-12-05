@@ -43,14 +43,16 @@ def repository_component(name: str) -> str:
     Lower-cased, as GitHub compares repository names; ``[a-z0-9_.-]``
     stays, except a leading dot or dash, and every other byte becomes
     ``~xx`` in hex. ``~`` is never kept, so the mapping is one-to-one:
-    ``.github`` gives ``~2egithub`` and ``github`` stays ``github``.
+    ``.github`` gives ``~2egithub`` and ``github`` stays ``github``. A
+    lone surrogate, which JSON can carry, has no UTF-8 bytes, so its
+    ``surrogatepass`` encoding gives the bytes.
     """
     if not name:
         raise ValueError("repository name is empty")
     out: list[str] = []
     for index, char in enumerate(name.lower()):
         if _UNSAFE.match(char) or (index == 0 and char in ".-"):
-            out.extend(f"~{byte:02x}" for byte in char.encode())
+            out.extend(f"~{byte:02x}" for byte in char.encode("utf-8", "surrogatepass"))
         else:
             out.append(char)
     return "".join(out)

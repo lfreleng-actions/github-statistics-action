@@ -143,6 +143,11 @@ def default_cache_dir(env: Mapping[str, str] | None = None) -> Path:
 
 def _parse(raw: str) -> dict[str, Any]:
     """Decode raw JSON, or base64 of JSON, into a document (not yet validated)."""
+    try:
+        # Invalid UTF-8 from the environment or argv arrives as lone surrogates.
+        raw.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ConfigError("configuration is not valid UTF-8") from None
     text = raw.strip()
     if not text:
         raise ConfigError("configuration is empty")
@@ -159,6 +164,15 @@ def _parse(raw: str) -> dict[str, Any]:
         raise ConfigError(
             f"configuration is not valid JSON: {exc.msg} "
             f"at line {exc.lineno} column {exc.colno}"
+        ) from None
+    except RecursionError:
+        raise ConfigError(
+            "configuration is not valid JSON: it nests too deeply"
+        ) from None
+    except ValueError:
+        # Python refuses to convert an integer longer than its digit limit.
+        raise ConfigError(
+            "configuration is not valid JSON: a number has too many digits"
         ) from None
     validate(data)
     return data

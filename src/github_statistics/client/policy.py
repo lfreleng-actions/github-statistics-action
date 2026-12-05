@@ -75,11 +75,14 @@ def int_header(response: httpx.Response, name: str) -> int | None:
 
 
 def origin(url: httpx.URL) -> tuple[str, str, int | None]:
-    """Scheme, host and effective port of ``url``."""
+    """Scheme, host and effective port of ``url``.
+
+    The host is the encoded one, which ``url.host`` can fail to IDNA-decode.
+    """
     port = url.port
     if port is None:
         port = {"https": 443, "http": 80}.get(url.scheme)
-    return url.scheme, url.host, port
+    return url.scheme, url.raw_host.decode("ascii"), port
 
 
 def names_secondary_limit(message: Any) -> bool:

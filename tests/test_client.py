@@ -239,6 +239,33 @@ async def test_foreign_host_refused() -> None:
         assert not respx.calls
 
 
+def test_resolve_reads_the_scheme_case_insensitively() -> None:
+    """An absolute URL is one whatever the case of its scheme.
+
+    Found by ``fuzz/fuzz_resolve.py``.
+    """
+    from github_statistics.client import ForeignHostError, Transport
+
+    transport = Transport("x", api_url=API)
+    assert transport.resolve("HTTPS://api.github.com/x") == httpx.URL(f"{API}/x")
+    for url in ("HTTPS://evil.example/x", "Http://api.github.com/x"):
+        with pytest.raises(ForeignHostError):
+            transport.resolve(url)
+
+
+def test_resolve_refuses_a_host_idna_cannot_decode() -> None:
+    """A host ``httpx.URL.host`` cannot IDNA-decode is refused, not raised.
+
+    Found by ``fuzz/fuzz_resolve.py``.
+    """
+    from github_statistics.client import ForeignHostError, Transport
+
+    transport = Transport("x", api_url=API)
+    for url in ("https://xn--/x", "https://xn--a/x"):
+        with pytest.raises(ForeignHostError, match="xn--"):
+            transport.resolve(url)
+
+
 async def test_get_paged_follows_next_across_three_pages() -> None:
     from github_statistics.client import get_paged
 
@@ -748,6 +775,41 @@ async def test_redirect_followed_only_within_origin() -> None:
     assert response.json() == {"id": 7}
     assert moved.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
     assert not evil.called
+
+
+async def test_redirect_to_an_unparseable_location_is_a_client_error() -> None:
+    """A ``Location`` urllib cannot join raises `ClientError`, as errors.py promises.
+
+    Found by ``fuzz/fuzz_resolve.py``.
+    """
+    from github_statistics.client import ClientError
+
+    sleep = Sleeper()
+    with respx.mock:
+        respx.get(f"{API}/old").respond(301, headers={"Location": "s:////e].b.c"})
+        async with _transport(sleep) as transport:
+            with pytest.raises(ClientError, match="Location"):
+                await transport.request("GET", "/old")
+
+
+async def test_redirect_to_a_location_httpx_cannot_join_is_a_client_error() -> None:
+    """A relative ``Location`` urllib cannot join raises `ClientError` too.
+
+    ``httpx`` joins it itself, to build ``next_request``, before
+    ``_follow`` reads it; urllib raises ``ValueError``, or the joined
+    text fails ``httpx``'s own parse. Found by ``fuzz/fuzz_resolve.py``.
+    """
+    from github_statistics.client import ClientError
+
+    sleep = Sleeper()
+    with respx.mock:
+        respx.get(f"{API}/a").respond(301, headers={"Location": ":x://["})
+        respx.get(f"{API}/b").respond(301, headers={"Location": ":x://:{"})
+        async with _transport(sleep) as transport:
+            with pytest.raises(ClientError, match="ValueError"):
+                await transport.request("GET", "/a")
+            with pytest.raises(ClientError, match="InvalidURL"):
+                await transport.request("GET", "/b")
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
