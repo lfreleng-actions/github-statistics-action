@@ -139,7 +139,6 @@ def test_repository_dir_keeps_distinct_names_apart(tmp_path: Path) -> None:
         assert not path.name.startswith((".", "-"))
 
 
-@pytest.mark.xfail(strict=True, reason="a lone surrogate has no UTF-8 bytes")
 def test_repository_component_escapes_a_lone_surrogate() -> None:
     """A lone surrogate becomes ``~xx`` escapes like any other unsafe character.
 
