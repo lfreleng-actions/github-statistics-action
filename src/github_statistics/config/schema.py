@@ -9,10 +9,11 @@ fails loudly instead of being ignored. There is deliberately no
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import ValidationError, best_match
 
 from .models import Degraded, Window
@@ -188,7 +189,21 @@ SCHEMA: dict[str, Any] = {
     },
 }
 
-_VALIDATOR = Draft202012Validator(SCHEMA)
+
+def _pattern(
+    validator: Any, pattern: str, instance: Any, schema: Any
+) -> Iterator[ValidationError]:
+    """``pattern`` with ECMA-262's ``$``, which matches at the end of the text alone.
+
+    Python's ``$`` also matches before a final newline, so ``re.search``
+    would let ``"acme\\n"`` pass ``^[A-Za-z0-9][A-Za-z0-9-]*$``. Every
+    pattern here is anchored at both ends, so a full match is the same test.
+    """
+    if validator.is_type(instance, "string") and not re.fullmatch(pattern, instance):
+        yield ValidationError(f"does not match {pattern}")
+
+
+_VALIDATOR = validators.extend(Draft202012Validator, {"pattern": _pattern})(SCHEMA)
 
 
 class ConfigError(Exception):
@@ -269,7 +284,11 @@ def validate(data: Any) -> None:
     The error names the most relevant failing location and its reason
     on one line, so ``config check`` can print it as it is.
     """
-    error = best_match(_VALIDATOR.iter_errors(data))
+    try:
+        error = best_match(_VALIDATOR.iter_errors(data))
+    except RecursionError:
+        # ``uniqueItems`` compares nested arrays recursively.
+        raise ConfigError("configuration nests too deeply") from None
     if error is not None:
         raise ConfigError(f"{_location(error)}: {_message(error)}")
     _check_owners(data["targets"])
