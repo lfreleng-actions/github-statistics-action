@@ -511,7 +511,6 @@ def test_own_source_version_comes_from_git_past_a_release_tag(
     assert _hatch_vcs_version(action, monkeypatch) == "0.4.1.dev3"
 
 
-@pytest.mark.xfail(strict=True, reason="workspace version not read yet")
 @pytest.mark.parametrize(
     ("commits_after_tag", "version"), [(4, "0.4.1.dev4"), (0, "0.4.0")]
 )

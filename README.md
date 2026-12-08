@@ -59,10 +59,15 @@ rebuilds its own package on every run, since uv would otherwise reuse
 a wheel cached from an earlier revision where its cache outlives a
 job. The tool reports the version of the ref you pinned: a release
 tag gives its version and a commit `0.0.0+g` and its abbreviated SHA.
-Called as `./` from a checkout whose history reaches a release tag
-(`fetch-depth: 0`), it reports the version hatch-vcs derives from git,
-such as `0.4.1.dev3` three commits past `v0.4.0`. `tool_version` runs
-a published `github-statistics` release instead.
+Where git can supply the version, the tool reports what hatch-vcs
+derives, such as `0.4.1.dev3` three commits past `v0.4.0`. That
+holds when you call the action as `./` from a checkout whose history
+reaches a release tag (`fetch-depth: 0`). It holds too for a call by
+repository reference, as this repository's workflows make
+(`uses: $/`): the runner downloads the action as an archive without
+git, so the action reads a full checkout in the workspace at the same
+commit.
+`tool_version` runs a published `github-statistics` release instead.
 
 ### Inputs
 
