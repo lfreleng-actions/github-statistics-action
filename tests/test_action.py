@@ -511,6 +511,75 @@ def test_own_source_version_comes_from_git_past_a_release_tag(
     assert _hatch_vcs_version(action, monkeypatch) == "0.4.1.dev3"
 
 
+@pytest.mark.xfail(strict=True, reason="workspace version not read yet")
+@pytest.mark.parametrize(
+    ("commits_after_tag", "version"), [(4, "0.4.1.dev4"), (0, "0.4.0")]
+)
+def test_own_source_version_comes_from_a_workspace_at_the_pinned_commit(
+    tmp_path: Path, commits_after_tag: int, version: str
+) -> None:
+    """A workspace at the action's commit gives the version hatch-vcs would.
+
+    The action's directory is a download without git, as for a remote
+    reference, and the caller's workspace is a full checkout.
+    """
+    workspace = tmp_path / "workspace"
+    head = _git_checkout(workspace, tag="v0.4.0", commits_after_tag=commits_after_tag)
+
+    result = _run_script(
+        tmp_path, GITHUB_WORKSPACE=str(workspace), GHSA_ACTION_REF=head
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {version}
+    assert "fatal" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("layout", ["other-commit", "not-git", "not-a-release-tag"])
+def test_own_source_version_ignores_a_workspace_it_cannot_trust(
+    tmp_path: Path, layout: str
+) -> None:
+    """A workspace the action cannot use leaves the pinned commit's SHA.
+
+    It may be at another commit, not a git work tree, or have no release
+    tag of the form ``vX.Y.Z`` in its history.
+    """
+    workspace = tmp_path / "workspace"
+    ref = "0123456789abcdef0123456789abcdef01234567"
+    if layout == "other-commit":
+        _git_checkout(workspace, tag="v0.4.0", commits_after_tag=1)
+    elif layout == "not-git":
+        workspace.mkdir()
+    else:
+        ref = _git_checkout(workspace, tag="v0.4", commits_after_tag=1)
+
+    result = _run_script(tmp_path, GITHUB_WORKSPACE=str(workspace), GHSA_ACTION_REF=ref)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {f"0.0.0+g{ref[:12]}"}
+    assert "fatal" not in result.stdout + result.stderr
+
+
+def test_own_source_version_from_the_actions_git_ignores_the_workspace(
+    tmp_path: Path,
+) -> None:
+    """With ``./``, hatch-vcs reads the action's own git, whatever the workspace."""
+    action = tmp_path / "action"
+    head = _git_checkout(action, tag="v0.4.0", commits_after_tag=2)
+    workspace = tmp_path / "workspace"
+    _git_checkout(workspace, tag="v9.9.9")
+
+    result = _run_script(
+        tmp_path,
+        GITHUB_ACTION_PATH=str(action),
+        GITHUB_WORKSPACE=str(workspace),
+        GHSA_ACTION_REF=head,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _uv_versions(tmp_path) == {""}
+
+
 def test_tool_version_runs_that_release(tmp_path: Path) -> None:
     """``tool_version`` runs the published release through ``uvx``, on any event."""
     result = _run_script(tmp_path, GHSA_TOOL_VERSION="1.2.3")
