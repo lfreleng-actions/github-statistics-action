@@ -1911,15 +1911,28 @@ reuses the action's directory, such as on a self-hosted runner, uv
 would otherwise install a wheel built from an earlier revision.
 hatch-vcs reads the version from git. Where the action's directory is
 a git work tree whose history reaches a release tag (`v` and a
-digit), as in `statistics.yaml`, which checks out the full history
-with `fetch-depth: 0` and calls the action as `./`, the action leaves
-the version to hatch-vcs: `0.4.1.dev3` three commits past `v0.4.0`,
-or `0.4.0` at the tag. The runner's copy of a remote action has no
-git, nor does a shallow checkout reach a tag, so there the action
-names the version instead: a release tag gives its version, a commit
-`0.0.0+g` and the first 12 characters of its SHA, and any other ref
-`0.0.0+dev`. A non-empty `tool_version` runs that published release
-through `uvx` instead, on every event.
+digit), as for a full checkout (`fetch-depth: 0`) calling the action
+as `./`, the action leaves the version to hatch-vcs: `0.4.1.dev3`
+three commits past `v0.4.0`, or `0.4.0` at the tag. `statistics.yaml`
+and `testing.yaml` instead call the action by repository reference
+(`uses: $/`), the organisation's convention for an action in its own
+repository, and the runner resolves that by downloading the
+repository at the workflow's commit as an archive without git. There
+the action reads the caller's workspace when that is a git work tree
+whose `HEAD` equals the action's ref, a full 40-character commit SHA:
+the workspace is then this repository at the same commit, and the
+action reads no other workspace.
+From the nearest tag matching `vX.Y.Z` the action derives what
+hatch-vcs would, with the default `guess-next-dev` scheme and no
+local version: the tag's version at the tag, otherwise the last
+component incremented and `.dev` and the number of commits since it
+appended. `statistics.yaml` checks out the full history with
+`fetch-depth: 0` so the tags are there. Where neither git reaches a
+release tag, as for another repository's workflow or a shallow
+checkout, the action names the version instead: a release tag gives
+its version, a commit `0.0.0+g` and the first 12 characters of its
+SHA, and any other ref `0.0.0+dev`. A non-empty `tool_version` runs
+that published release through `uvx` instead, on every event.
 
 The ref a caller pins is then the code that runs, and the lock decides
 every package, the build backend included (§14, decision 6). This
