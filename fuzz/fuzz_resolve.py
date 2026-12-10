@@ -59,10 +59,14 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # resolve_seeds
 
 # aislop-ignore-file hardcoded-url -- the URLs are fixed test inputs, not endpoints
 
 import httpx
+
+# aislop-ignore-next-line hallucinated-import -- the sibling fuzz/resolve_seeds.py
+import resolve_seeds
 
 from github_statistics.client.errors import (
     ClientError,
@@ -72,13 +76,14 @@ from github_statistics.client.errors import (
 from github_statistics.client.policy import parse_retry_after
 from github_statistics.client.transport import Transport
 
-API_URLS = ("https://api.github.com", "https://ghe.example.com/api/v3")
+API_URLS = resolve_seeds.API_URLS
+SEEDS = resolve_seeds.SEEDS
+_MAX_URL_LENGTH = resolve_seeds.MAX_URL_LENGTH
 _API_ORIGINS = {api: ("https", httpx.URL(api).raw_host, 443) for api in API_URLS}
 _BASE_PATHS = {api: httpx.URL(api).path.rstrip("/") for api in API_URLS}
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _DELAY_SECONDS = re.compile(r"[ \t]*([0-9]+)[ \t]*")
 _ABSOLUTE = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
-_MAX_URL_LENGTH = 65536  # httpx refuses a longer URL
 UNPARSABLE = (httpx.InvalidURL, UnicodeEncodeError)  # httpx cannot parse/encode
 # Exceptions joining a Location raises; _follow must turn them into TransportError.
 UNJOINABLE = (httpx.InvalidURL, ValueError)
@@ -287,6 +292,24 @@ def _resolve(api_url: str, url: str, encodable: bool = False) -> httpx.URL | Non
     return outcome
 
 
+def _redirect_target(base: httpx.URL, location: str) -> str:
+    """Where ``Transport._follow`` sends ``base``'s redirect to ``location``.
+
+    ``httpx`` builds its own redirect even unfollowed (``_redirect_url``,
+    then a host read), and the transport joins ``location`` itself: any
+    step may raise, which the transport answers with ``TransportError``.
+    """
+    url = httpx.URL(location)
+    if url.scheme and not url.host:
+        url = url.copy_with(host=base.host)
+    if url.is_relative_url:
+        url = base.join(url)
+    if base.fragment and not url.fragment:
+        url = url.copy_with(fragment=base.fragment)
+    _ = url.host
+    return str(base.join(location))
+
+
 def _redirect(api_url: str, path: str, location: bytes) -> None:
     """Send a ``GET`` for ``path`` that `SERVER` redirects to ``location``.
     ASCII and a decoded header carry no lone surrogate: an encoding failure
@@ -295,12 +318,7 @@ def _redirect(api_url: str, path: str, location: bytes) -> None:
     if base is None:
         return
     try:
-        header = httpx.URL(_header(location))
-        if header.scheme and not header.host:  # httpx's own steps; they may raise
-            header.copy_with(host=base.host)
-        joined = base.join(header)
-        _ = joined.host  # httpx's _same_origin reads it; it may raise
-        target: str | None = str(joined)
+        target: str | None = _redirect_target(base, _header(location))
     except UNJOINABLE:
         target = None
     SERVER.location = location
@@ -335,74 +353,6 @@ def check(data: bytes) -> None:
         _resolve(api_url, url, not any("\ud800" <= c <= "\udfff" for c in url))
     value = _header(body)
     require_retry_after(value, parse_retry_after(value))
-
-
-def _seed(mode: int, text: str) -> bytes:
-    """An input for ``mode`` carrying ``text``."""
-    return bytes([mode]) + text.encode()
-
-
-SEEDS: tuple[bytes, ...] = (
-    _seed(0, "/orgs/acme/repos?per_page=100"),
-    _seed(0, "orgs/acme/repos"),
-    _seed(0, "https://api.github.com/organizations/1/repos?page=2"),
-    _seed(0, "https://api.github.com:443/repos/acme/x"),
-    _seed(0, "https://API.GITHUB.COM/repos/acme/x"),
-    _seed(0, "http://api.github.com/repos/acme/x"),
-    _seed(0, "https://api.github.com:8443/x"),
-    _seed(0, "https://evil.example/steal"),
-    _seed(0, "https://api.github.com@evil.example/"),
-    _seed(0, "https://evil.example\\@api.github.com/"),
-    _seed(0, "https://api.github.com.evil.example/"),
-    _seed(0, "https://api.github.com./x"),
-    _seed(0, "HTTPS://evil.example/x"),
-    _seed(0, "HTTPS://api.github.com/x"),
-    _seed(0, "hTtPs://api.github.com:443/x"),
-    _seed(0, "HTTP://api.github.com/x"),
-    _seed(0, "//evil.example/x"),
-    _seed(0, "https:///"),
-    _seed(0, "https://[::1/"),
-    _seed(0, "https://xn--/x"),
-    _seed(0, "/repos/acme/\x7fx"),
-    _seed(0, "120"),
-    _seed(0, " 7\t"),
-    _seed(0, "0000000000000005"),
-    _seed(0, "1e309"),
-    _seed(0, "-1"),
-    _seed(0, "nan"),
-    _seed(1, "/repos/acme/x"),
-    _seed(1, "/repos/acme/x?page=2#top"),
-    _seed(1, "/repos/acme/x?"),
-    _seed(1, "./orgs/../repos/acme/x/."),
-    _seed(1, "https://ghe.example.com/api/v3/repos/acme/x?page=2"),
-    _seed(1, "https://ghe.example.com/api/graphql"),
-    _seed(1, "HTTPS://GHE.example.com/api/v3/repos/acme/x"),
-    _seed(1, "https://api.github.com/repos/acme/x"),
-    _seed(1, "../../../x"),
-    _seed(2, "/repos/acme/x\n/repositories/2"),
-    _seed(3, "/repos/acme/x?page=2\nnext?page=3"),
-    _seed(2, "/repos/acme/x\nhttps://api.github.com/repositories/2"),
-    _seed(2, "/repos/acme/x\n//evil.example/x"),
-    _seed(2, "/repos/acme/x\nhttps://evil.example/x"),
-    _seed(2, "/repos/acme/x\nhttp:evil.example"),
-    _seed(2, "/repos/acme/x\n\\\\evil.example"),
-    _seed(2, "/repos/acme/x\n../../x?y#z"),
-    _seed(2, "/repos/acme/x\ns:////e].b.c"),
-    _seed(2, "/repos/acme/x\n:x://["),
-    _seed(2, "/repos/acme/x\n:x://:{"),
-    _seed(2, "/repos/acme/x\nhttp://[::1"),
-    _seed(2, "/repos/acme/x\n//xn--a/x"),
-    _seed(3, "/repos/acme/x\nhttps://ghe.example.com:443/api/v3/repos/acme/y"),
-    _seed(3, "/repos/acme/x\nhttps://ghe.example.com:8443/api/v3/x"),
-    bytes([0]) + b"/x\xed\xa0\x80",
-    bytes([2]) + b"/repos/acme/x\n/\xe9t\xe9",
-    # At the URL length limit and one past: libFuzzer sizes inputs by seed.
-    *(
-        _seed(mode, "/" + "x" * (_MAX_URL_LENGTH - len(api) - 1 + past))
-        for mode, api in enumerate(API_URLS)
-        for past in (0, 1)
-    ),
-)
 
 
 def _seed_directory() -> str:
