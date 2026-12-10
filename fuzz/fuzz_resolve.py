@@ -292,6 +292,24 @@ def _resolve(api_url: str, url: str, encodable: bool = False) -> httpx.URL | Non
     return outcome
 
 
+def _redirect_target(base: httpx.URL, location: str) -> str:
+    """Where ``Transport._follow`` sends ``base``'s redirect to ``location``.
+
+    ``httpx`` builds its own redirect even unfollowed (``_redirect_url``,
+    then a host read), and the transport joins ``location`` itself: any
+    step may raise, which the transport answers with ``TransportError``.
+    """
+    url = httpx.URL(location)
+    if url.scheme and not url.host:
+        url = url.copy_with(host=base.host)
+    if url.is_relative_url:
+        url = base.join(url)
+    if base.fragment and not url.fragment:
+        url = url.copy_with(fragment=base.fragment)
+    _ = url.host
+    return str(base.join(location))
+
+
 def _redirect(api_url: str, path: str, location: bytes) -> None:
     """Send a ``GET`` for ``path`` that `SERVER` redirects to ``location``.
     ASCII and a decoded header carry no lone surrogate: an encoding failure
@@ -300,12 +318,7 @@ def _redirect(api_url: str, path: str, location: bytes) -> None:
     if base is None:
         return
     try:
-        header = httpx.URL(_header(location))
-        if header.scheme and not header.host:  # httpx's own steps; they may raise
-            header.copy_with(host=base.host)
-        joined = base.join(header)
-        _ = joined.host  # httpx's _same_origin reads it; it may raise
-        target: str | None = str(joined)
+        target: str | None = _redirect_target(base, _header(location))
     except UNJOINABLE:
         target = None
     SERVER.location = location

@@ -74,6 +74,7 @@ SEEDS: tuple[bytes, ...] = (
     _seed(3, "/repos/acme/x\nhttps://ghe.example.com:8443/api/v3/x"),
     bytes([0]) + b"/x\xed\xa0\x80",
     bytes([2]) + b"/repos/acme/x\n/\xe9t\xe9",
+    bytes([3]) + b"/g/x\nhts:////xn--.\xff.i\xffWWUWWWW2tpi/x",  # httpx keeps the host
     # At the URL length limit and one past: libFuzzer sizes inputs by seed.
     *(
         _seed(mode, "/" + "x" * (MAX_URL_LENGTH - len(api) - 1 + past))
