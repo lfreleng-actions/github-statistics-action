@@ -234,6 +234,87 @@ def test_pages_carry_no_inline_script_or_style(tmp_path: Path) -> None:
         assert all(not k.startswith("on") for _, a in page.tags for k in a), path
 
 
+@pytest.mark.xfail(
+    strict=True, reason="site themes and branding are not implemented yet"
+)
+def test_theme_toggle_and_product_name_are_present_on_every_page(
+    tmp_path: Path,
+) -> None:
+    """Every page has the hidden toggle, early theme script and capitalised name."""
+    site = _site(tmp_path, "acme")
+
+    assert (site / "assets" / "theme.js").is_file()
+    css = (site / "assets" / "site.css").read_text(encoding="utf-8")
+    assert ':root[data-theme="light"]' in css
+    assert "color-scheme: dark" in css
+    assert "color-scheme: light" in css
+    assert (
+        ".datatable-ascending .datatable-sorter::after {\n"
+        "  border-bottom-color: var(--link);\n"
+        "  opacity: 1;" in css
+    )
+    assert (
+        ".datatable-descending .datatable-sorter::before {\n"
+        "  border-top-color: var(--link);\n"
+        "  opacity: 1;" in css
+    )
+    assert ".chart" in css and "width: 100%;" in css
+    assert "100vw" not in css
+    for path, text in _pages(site).items():
+        page = _Page(text)
+        toggle = [
+            attrs for attrs in page.find("button") if attrs.get("id") == "theme-toggle"
+        ]
+        assert len(toggle) == 1, path
+        assert "hidden" in toggle[0], path
+        assert any(
+            (attrs.get("src") or "").endswith("assets/theme.js")
+            and "defer" not in attrs
+            for attrs in page.find("script")
+        ), path
+        assert "GitHub Statistics" in text, path
+        assert "GitHub statistics" not in text, path
+    script = (site / "assets" / "theme.js").read_text(encoding="utf-8")
+    assert "github-statistics-theme" in script
+    assert "localStorage" in script
+
+
+@pytest.mark.xfail(
+    strict=True, reason="toggle state must not contradict its action name"
+)
+def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> None:
+    """The changing action label is not paired with a conflicting pressed state."""
+    site = _site(tmp_path, "acme")
+    page = _Page((site / "index.html").read_text(encoding="utf-8"))
+    toggle = next(
+        attrs for attrs in page.find("button") if attrs.get("id") == "theme-toggle"
+    )
+    script = (site / "assets" / "theme.js").read_text(encoding="utf-8")
+
+    assert "aria-pressed" not in toggle
+    assert "aria-pressed" not in script
+    assert 'aria-label", "Switch to " + next + " theme"' in script
+
+
+@pytest.mark.xfail(
+    strict=True, reason="site footer is not split into separate lines yet"
+)
+def test_footer_and_scope_note_use_separate_lines(tmp_path: Path) -> None:
+    """The target footer has four paragraphs, while landing pages keep two."""
+    site = _site(tmp_path, "acme")
+    target = (site / "acme" / "index.html").read_text(encoding="utf-8")
+    landing = (site / "index.html").read_text(encoding="utf-8")
+    target_footer = target.partition("<footer")[2].partition("</footer>")[0]
+    landing_footer = landing.partition("<footer")[2].partition("</footer>")[0]
+    card_scope = [line for line in landing.splitlines() if 'class="scope"' in line]
+
+    assert target_footer.count("<p>") == 4
+    assert landing_footer.count("<p>") == 2
+    assert len(card_scope) == 2
+    assert "Scope: public repositories of acme." in target
+    assert "Excluded: archived repositories, forks. Included: templates." in target
+
+
 def test_hostile_login_and_repository_are_escaped(tmp_path: Path) -> None:
     _seed(tmp_path / "cache", "acme", HOSTILE_REPO, HOSTILE_LOGIN)
     result = _run(tmp_path, "site", "acme")

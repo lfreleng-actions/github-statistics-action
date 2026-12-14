@@ -175,6 +175,27 @@ def test_loads_applies_defaults() -> None:
     assert config.identities.org_bots is None
 
 
+@pytest.mark.xfail(strict=True, reason="render.background is not implemented yet")
+@pytest.mark.parametrize("background", ["transparent", "#F6F7F9"])
+def test_render_background_accepts_transparency_and_hex(background: str) -> None:
+    """Render backgrounds accept transparency or an opaque six-digit colour."""
+    from github_statistics.config import loads
+
+    config = loads(_raw(render={"background": background}))
+
+    assert getattr(config.render, "background", None) == background
+
+
+@pytest.mark.xfail(strict=True, reason="render.background is not implemented yet")
+@pytest.mark.parametrize("background", ["", "none", "#12345", "#12345678", "red"])
+def test_render_background_rejects_other_values(background: str) -> None:
+    """Render backgrounds reject values other than transparent or #RRGGBB."""
+    from github_statistics.config import ConfigError, loads
+
+    with pytest.raises(ConfigError, match=r"render\.background"):
+        loads(_raw(render={"background": background}))
+
+
 def test_budget_reserve_unset_unless_configured() -> None:
     """An omitted reserve stays unset, so the transport picks its default."""
     from github_statistics.config import loads
