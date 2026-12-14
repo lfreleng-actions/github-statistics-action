@@ -160,7 +160,13 @@ def _pages(site: Path) -> dict[Path, str]:
 
 def test_site_writes_landing_target_pages_and_assets(tmp_path: Path) -> None:
     site = _site(tmp_path, "acme", "other")
-    for name in (".nojekyll", "index.html", "assets/site.css", "assets/site.js"):
+    for name in (
+        ".nojekyll",
+        "index.html",
+        "assets/site.css",
+        "assets/site.js",
+        "assets/table-classes.js",
+    ):
         assert (site / name).is_file(), name
     for owner in ("acme", "other"):
         page = (site / owner / "index.html").read_text(encoding="utf-8")
@@ -232,6 +238,133 @@ def test_pages_carry_no_inline_script_or_style(tmp_path: Path) -> None:
         assert all(attrs.get("src") for attrs in page.find("script")), path
         assert all(not body.strip() for body in page.scripts), path
         assert all(not k.startswith("on") for _, a in page.tags for k in a), path
+
+
+def test_theme_toggle_and_product_name_are_present_on_every_page(
+    tmp_path: Path,
+) -> None:
+    """Every page has the hidden toggle, early theme script and capitalised name."""
+    site = _site(tmp_path, "acme")
+
+    assert (site / "assets" / "theme.js").is_file()
+    css = (site / "assets" / "site.css").read_text(encoding="utf-8")
+    assert ':root[data-theme="light"]' in css
+    assert "color-scheme: dark" in css
+    assert "color-scheme: light" in css
+    assert (
+        ".datatable-ascending .datatable-sorter::after {\n"
+        "  border-bottom-color: var(--link);\n"
+        "  opacity: 1;" in css
+    )
+    assert (
+        ".datatable-descending .datatable-sorter::before {\n"
+        "  border-top-color: var(--link);\n"
+        "  opacity: 1;" in css
+    )
+    assert ".chart" in css and "width: 100%;" in css
+    assert ".card .chart" in css and "background: var(--background);" in css
+    assert ".datatable-input" in css and ".datatable-selector" in css
+    assert ".datatable-pagination .datatable-active a" in css
+    assert ".datatable-pagination .datatable-active a:focus," in css
+    assert ".datatable-pagination .datatable-active button:focus," in css
+    assert ".datatable-pagination button:focus-visible" in css
+    assert ".datatable-pagination ul" in css
+    assert ".datatable-pagination .datatable-hidden {\n  visibility: hidden;" in css
+    assert ".datatable-sorter::before" in css
+    assert 'content: "";' not in css
+    assert ".datatable-ascending .datatable-sorter::after" in css
+    assert (
+        ".datatable-ascending .datatable-sorter::after {\n  border-bottom-color: var(--link);"
+        in css
+    )
+    assert ".datatable-descending .datatable-sorter::before" in css
+    assert (
+        ".datatable-descending .datatable-sorter::before {\n  border-top-color: var(--link);"
+        in css
+    )
+    assert "100vw" not in css
+    for path, text in _pages(site).items():
+        page = _Page(text)
+        toggle = [
+            attrs for attrs in page.find("button") if attrs.get("id") == "theme-toggle"
+        ]
+        assert len(toggle) == 1, path
+        assert "hidden" in toggle[0], path
+        assert any(
+            (attrs.get("src") or "").endswith("assets/theme.js")
+            and "defer" not in attrs
+            for attrs in page.find("script")
+        ), path
+        scripts = [
+            attrs.get("src") or "" for attrs in page.find("script") if attrs.get("src")
+        ]
+        if any(src.endswith("assets/site.js") for src in scripts):
+            classes_index = next(
+                index
+                for index, src in enumerate(scripts)
+                if src.endswith("assets/table-classes.js")
+            )
+            table_index = next(
+                index
+                for index, src in enumerate(scripts)
+                if src.endswith("assets/site.js")
+            )
+            assert classes_index < table_index, path
+        assert "GitHub Statistics" in text, path
+        assert "GitHub statistics" not in text, path
+    script = (site / "assets" / "theme.js").read_text(encoding="utf-8")
+    assert "github-statistics-theme" in script
+    assert "localStorage" in script
+    table_script = (site / "assets" / "site.js").read_text(encoding="utf-8")
+    assert "wrapper: globalThis.githubStatisticsTableClasses.wrapper" in table_script
+    classes_script = (site / "assets" / "table-classes.js").read_text(encoding="utf-8")
+    for class_name in (
+        "datatable-wrapper",
+        "datatable-top",
+        "datatable-bottom",
+        "datatable-search",
+        "datatable-input",
+        "datatable-selector",
+        "datatable-dropdown",
+        "datatable-table",
+        "datatable-pagination",
+        "datatable-active",
+        "datatable-disabled",
+        "datatable-hidden",
+        "datatable-sorter",
+        "datatable-ascending",
+        "datatable-descending",
+    ):
+        assert f'"{class_name}"' in classes_script
+
+
+def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> None:
+    """The changing action label is not paired with a conflicting pressed state."""
+    site = _site(tmp_path, "acme")
+    page = _Page((site / "index.html").read_text(encoding="utf-8"))
+    toggle = next(
+        attrs for attrs in page.find("button") if attrs.get("id") == "theme-toggle"
+    )
+    script = (site / "assets" / "theme.js").read_text(encoding="utf-8")
+
+    assert "aria-pressed" not in toggle
+    assert "aria-pressed" not in script
+    assert 'aria-label", "Switch to " + next + " theme"' in script
+
+
+def test_footer_and_scope_note_use_separate_lines(tmp_path: Path) -> None:
+    """Target footer and card scope details each use separate paragraphs."""
+    site = _site(tmp_path, "acme")
+    target = (site / "acme" / "index.html").read_text(encoding="utf-8")
+    landing = (site / "index.html").read_text(encoding="utf-8")
+    target_footer = target.partition("<footer")[2].partition("</footer>")[0]
+    landing_footer = landing.partition("<footer")[2].partition("</footer>")[0]
+    assert target_footer.count("<p>") == 5
+    assert landing_footer.count("<p>") == 2
+    assert landing.count('<p class="scope">') == 3
+    assert "Scope: public repositories of acme." in target
+    assert "Excluded: archived repositories, forks." in target_footer
+    assert "Included: templates." in target_footer
 
 
 def test_hostile_login_and_repository_are_escaped(tmp_path: Path) -> None:
@@ -426,7 +559,7 @@ def test_scope_rule_names_both_include_and_exclude(tmp_path: Path) -> None:
     from github_statistics.store import Store, store_path
 
     _seed(tmp_path / "cache", "ACME", "ACME/a", "alice")
-    target = Target("ACME", include=("a*",), exclude=("ab",))
+    target = Target("ACME", include=("a*",), exclude=("ab",), scan_archived=True)
     config = Config(targets=(target,), window=Window(days=10))
     path = store_path(tmp_path / "cache", "api.github.com", "ACME")
     with Store(path) as store:
@@ -440,7 +573,9 @@ def test_scope_rule_names_both_include_and_exclude(tmp_path: Path) -> None:
     build_site([built], config, tmp_path / "out", now=NOW)
     for page in ("index.html", "acme/index.html"):
         text = (tmp_path / "out" / page).read_text(encoding="utf-8")
-        assert "Public repositories of ACME matching a*, except ab;" in text, page
+        assert "Scope: public repositories of ACME matching a*." in text, page
+        assert "Excluded: ab, forks." in text, page
+        assert "Included: archived repositories, templates." in text, page
 
 
 def test_scope_rule_for_exact_names_drops_the_toggles(tmp_path: Path) -> None:
@@ -465,8 +600,30 @@ def test_scope_rule_for_exact_names_drops_the_toggles(tmp_path: Path) -> None:
     build_site([built], config, tmp_path / "out", now=NOW)
     for page in ("index.html", "acme/index.html"):
         text = (tmp_path / "out" / page).read_text(encoding="utf-8")
-        assert "Public repositories of acme named a;" in text, page
+        assert "Scope: public repositories of acme matching a." in text, page
+        assert "Included: archived repositories, forks, templates." in text, page
+        assert "Excluded:" not in text, page
         assert "left out" not in text, page
+
+
+def test_scope_rule_omits_empty_included_line() -> None:
+    """Do not render an Included line when every repository kind is excluded."""
+    from github_statistics.config import Target
+    from github_statistics.site.build import _scope_rule
+
+    scope, excluded, included = _scope_rule(
+        Target(
+            "acme",
+            exclude=("private",),
+            scan_archived=False,
+            scan_forks=False,
+            scan_templates=False,
+        )
+    )
+
+    assert scope == "Scope: public repositories of acme."
+    assert excluded == ("Excluded: private, archived repositories, forks, templates.")
+    assert included is None
 
 
 def test_landing_card_names_each_missing_chart(tmp_path: Path) -> None:

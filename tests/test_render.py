@@ -270,6 +270,100 @@ def test_master_is_4k_and_derivatives_have_the_requested_width(tmp_path: Path) -
             assert image.size == (width, width * 9 // 16)
 
 
+def test_transparent_master_and_derivative_keep_alpha(tmp_path: Path) -> None:
+    """The master and Lanczos derivative retain transparent pixels without edge halos."""
+    from PIL import Image
+
+    from github_statistics.render import render_chart, write_derivatives
+
+    chart = render_chart(
+        _spec([3, 1, 4], [2, 7, 1]),
+        tmp_path / "chart.png",
+        style=_small_style(),
+        svg=tmp_path / "chart.svg",
+    )
+    assert chart.svg is not None
+    assert b"#FFFFFF" not in chart.svg.read_bytes().upper()
+    derivative = write_derivatives(chart.path, [192])[0]
+    with Image.open(chart.path) as master, Image.open(derivative) as downscaled:
+        assert master.mode == downscaled.mode == "RGBA"
+        for image in (master, downscaled):
+            corner = image.getpixel((0, 0))
+            assert isinstance(corner, tuple) and len(corner) == 4 and corner[3] == 0
+
+    source = Image.new("RGBA", (8, 8), (255, 255, 255, 0))
+    for x in range(4):
+        for y in range(8):
+            source.putpixel((x, y), (220, 30, 10, 255))
+    source_path = tmp_path / "source.png"
+    source.save(source_path)
+    edge = write_derivatives(source_path, [4])[0]
+    with Image.open(edge) as image:
+        partial = [
+            pixel
+            for pixel in image.get_flattened_data()
+            if isinstance(pixel, tuple) and len(pixel) == 4 and 0 < pixel[3] < 255
+        ]
+    assert partial
+    assert all(
+        red > 200 and green < 40 and blue < 20 for red, green, blue, _ in partial
+    )
+
+
+def test_chart_text_and_furniture_use_neutral_colours() -> None:
+    """Chart text is #767676 and translucent furniture uses neutral greys."""
+    from github_statistics.render.model import Style
+
+    style = Style()
+
+    assert style.text == style.muted == "#767676"
+    assert style.floor == style.wall == style.gridline == "#808080"
+    assert style.no_data == "#767676"
+    assert style.partial_data == "#A0A0A0"
+    assert style.shadow_rgba[:3] == (0.5, 0.5, 0.5)
+    assert style.gap_alpha <= 0.25
+    assert style.floor_alpha <= 0.12
+    assert style.wall_alpha <= 0.12
+    assert 0.25 <= style.gridline_alpha <= 0.6
+
+
+def test_peak_labels_stay_above_the_plot_box(tmp_path: Path) -> None:
+    """Even a seven-day low peak is labelled in the margin above the plot box."""
+    from github_statistics.render import Style, render_chart
+    from github_statistics.render.layout import Geometry
+
+    first = [7, 0, 0, 0, 0, 0, 0]
+    second = [7, 0, 0, 0, 0, 0, 0]
+    style = Style()
+    chart = render_chart(_spec(first, second), tmp_path / "chart.png", style=style)
+    geo = Geometry.build(style, len(first))
+
+    assert len(chart.peak_labels) == 2
+    assert all(
+        label.box.y0 >= geo.top + style.annotation_gap for label in chart.peak_labels
+    )
+    assert not chart.peak_labels[0].box.overlaps(chart.peak_labels[1].box)
+    assert all(not label.box.overlaps(chart.legend_box) for label in chart.peak_labels)
+
+
+def test_opaque_chart_background_is_preserved(tmp_path: Path) -> None:
+    """An explicit colour background produces opaque pixels of that colour."""
+    from PIL import Image
+
+    from github_statistics.render import render_chart
+    from github_statistics.render.model import Style
+
+    chart = render_chart(
+        _spec([1], [2]),
+        tmp_path / "chart.png",
+        style=Style(dpi=SMALL_DPI, background="#123456"),
+    )
+
+    with Image.open(chart.path) as image:
+        assert image.mode == "RGBA"
+        assert image.getpixel((0, 0)) == (18, 52, 86, 255)
+
+
 # Measured at 3840x2160 for the chart below; the bound sits 25% above it.
 SVG_MEASURED_BYTES = 593_878
 SVG_BOUND_BYTES = SVG_MEASURED_BYTES * 5 // 4
@@ -485,3 +579,29 @@ def test_spec_rejects_days_that_are_not_consecutive() -> None:
             coverage=(Coverage.COMPLETE, Coverage.COMPLETE),
             back_on_tie="closed",
         )
+
+
+@pytest.mark.parametrize("gap", ["none", "partial"])
+def test_peak_labels_are_above_gap_slabs(tmp_path: Path, gap: str) -> None:
+    """Labels remain above the plot box even when a gap slab reaches their footprint."""
+    from github_statistics.render import Style, render_chart
+    from github_statistics.render.layout import Geometry
+
+    first = [0] * 365
+    first[0] = 1
+    second = [0] * 365
+    second[100] = 1_000
+    coverage = ["complete"] * 365
+    coverage[1] = gap
+    style = Style()
+    chart = render_chart(
+        _spec(first, second, coverage=coverage),
+        tmp_path / "chart.png",
+        style=style,
+    )
+
+    geo = Geometry.build(style, len(first))
+    assert chart.peak_labels
+    assert all(
+        label.box.y0 >= geo.top + style.annotation_gap for label in chart.peak_labels
+    )

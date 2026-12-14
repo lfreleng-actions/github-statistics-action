@@ -3,18 +3,34 @@
 
 /* Colours follow the chart palette (render/palette.py). */
 :root {
+  color-scheme: dark;
+  --background: #000000;
+  --surface: #111111;
+  --border: #666666;
+  --text: #f2f2f2;
+  --muted: #b3b3b3;
+  --link: #80c8ff;
+  --focus: #ffbf47;
+  --member: #0072b2;
+  --external: #e69f00;
+  --org-bot: #009e73;
+  --external-bot: #cc79a7;
+  --control-background: #111111;
+  --control-hover: #242424;
+  --measure: 72rem;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
   --background: #ffffff;
   --surface: #f6f7f9;
   --border: #c9d0da;
   --text: #2b3140;
   --muted: #6b7280;
-  --link: #0062a0;
-  --focus: #e69f00;
-  --member: #0072b2;
-  --external: #e69f00;
-  --org-bot: #009e73;
-  --external-bot: #cc79a7;
-  --measure: 72rem;
+  --link: #005a9c;
+  --focus: #8a4b00;
+  --control-background: #ffffff;
+  --control-hover: #f6f7f9;
 }
 
 *,
@@ -62,12 +78,33 @@ body > header {
   background: var(--surface);
 }
 
+body > header .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 body > header a {
   display: inline-block;
   padding: 0.75rem 0;
   font-weight: 600;
   text-decoration: none;
   color: var(--text);
+}
+
+.theme-toggle {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  color: var(--text);
+  background: var(--control-background);
+  font: inherit;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: var(--control-hover);
 }
 
 h1 {
@@ -93,12 +130,9 @@ nav {
   margin: 1rem 0;
 }
 
-/* Charts may use the full width of the window, past the reading measure. */
 .chart {
   display: block;
-  width: min(100vw - 2rem, 1920px);
-  margin-left: 50%;
-  transform: translateX(-50%);
+  width: 100%;
 }
 
 .chart img {
@@ -122,7 +156,7 @@ nav {
 .card .chart {
   width: 100%;
   margin: 1rem 0 0;
-  transform: none;
+  background: var(--background);
 }
 
 .headline {
@@ -206,6 +240,113 @@ table.data td {
   white-space: nowrap;
 }
 
+.datatable-wrapper .datatable-top,
+.datatable-wrapper .datatable-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--muted);
+}
+
+.datatable-dropdown label,
+.datatable-search label {
+  color: var(--text);
+}
+
+.datatable-input,
+.datatable-selector {
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--control-background);
+  font: inherit;
+}
+
+.datatable-table th,
+.datatable-table td {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.datatable-pagination ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.datatable-pagination li {
+  list-style: none;
+}
+
+.datatable-pagination a,
+.datatable-pagination button {
+  border-color: var(--border);
+  color: var(--link);
+  background: var(--control-background);
+}
+
+.datatable-pagination a:hover,
+.datatable-pagination a:focus-visible,
+.datatable-pagination button:hover,
+.datatable-pagination button:focus-visible {
+  color: var(--text);
+  background: var(--control-hover);
+}
+
+.datatable-pagination a:focus-visible,
+.datatable-pagination button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.datatable-pagination .datatable-active a,
+.datatable-pagination .datatable-active a:hover,
+.datatable-pagination .datatable-active a:focus,
+.datatable-pagination .datatable-active a:focus-visible,
+.datatable-pagination .datatable-active button,
+.datatable-pagination .datatable-active button:hover,
+.datatable-pagination .datatable-active button:focus,
+.datatable-pagination .datatable-active button:focus-visible {
+  color: #ffffff;
+  border-color: var(--member);
+  background: var(--member);
+}
+
+.datatable-pagination .datatable-disabled a,
+.datatable-pagination .datatable-disabled button {
+  color: var(--muted);
+}
+
+.datatable-pagination .datatable-hidden {
+  visibility: hidden;
+}
+
+.datatable-sorter {
+  color: var(--text);
+}
+
+.datatable-sorter::before {
+  border-top-color: var(--muted);
+}
+
+.datatable-sorter::after {
+  border-bottom-color: var(--muted);
+}
+
+.datatable-ascending .datatable-sorter::after {
+  border-bottom-color: var(--link);
+  opacity: 1;
+}
+
+.datatable-descending .datatable-sorter::before {
+  border-top-color: var(--link);
+  opacity: 1;
+}
+
 table.data th:first-child,
 table.data td:first-child,
 table.data td:nth-child(2) {
@@ -236,14 +377,15 @@ table.data td:nth-child(2) {
   color: #ffffff;
 }
 
-/* Text colours keep each badge above 4.5:1 contrast. */
+/* Badge text colours keep each label above 4.5:1 contrast. */
 tr[data-class="member"] .badge {
   background: var(--member);
+  color: #ffffff;
 }
 
 tr[data-class="external"] .badge {
   background: var(--external);
-  color: var(--text);
+  color: #000000;
 }
 
 tr[data-class="org_bot"] .badge {
@@ -271,11 +413,5 @@ footer {
 @media (max-width: 40rem) {
   h1 {
     font-size: 1.4rem;
-  }
-
-  .chart {
-    width: 100%;
-    margin-left: 0;
-    transform: none;
   }
 }

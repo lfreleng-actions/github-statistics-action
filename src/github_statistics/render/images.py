@@ -18,7 +18,7 @@ def write_derivatives(master: Path, widths: Sequence[int]) -> list[Path]:
     """
     written: list[Path] = []
     with Image.open(master) as image:
-        source = image.convert("RGB")
+        source = image.convert("RGBA")
     for width in widths:
         if not 0 < width <= source.width:
             raise ValueError(f"width {width} is outside 1..{source.width}")

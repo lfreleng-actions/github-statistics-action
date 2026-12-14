@@ -276,35 +276,11 @@ def legend_box(legend: Sequence[str], style: Style) -> Box:
     )
 
 
-def _bars_top(
-    spec: ChartSpec, plan: ChartPlan, geo: Geometry, x0: float, x1: float
-) -> float:
-    """The highest point of any drawn bar reaching into ``x0`` to ``x1``."""
-    scale = geo.scale(plan.y_max)
-    top = geo.bottom
-    for row, bars in ((1, plan.back), (0, plan.front)):
-        for bar in bars:
-            if bar.value <= 0 or spec.coverage[bar.day] is Coverage.NONE:
-                continue
-            left, base = geo.bar_origin(bar.day, row)
-            if left < x1 and x0 < left + geo.width + geo.dx:
-                top = max(top, base + bar.value * scale + geo.dy)
-    return top
-
-
 def place_peak_labels(
     spec: ChartSpec, plan: ChartPlan, style: Style, legend: Box
 ) -> tuple[PeakLabel, ...]:
-    """Place each series' peak label above its bar, clear of the legend and each other.
-
-    A label stands above every bar beneath its width, so it is not
-    printed over the bar behind its peak or over taller neighbours;
-    labels on nearby days stack. A label that would reach into the
-    legend moves left of it, raised to clear any bar beneath its new
-    position.
-    """
+    """Place each series' peak label above the plot box and clear of the legend."""
     geo = Geometry.build(style, len(spec.days))
-    scale = geo.scale(plan.y_max)
     font_px = _font_px(style.annotation_pt, style)
     height = font_px * LINE_HEIGHT
     labels: list[PeakLabel] = []
@@ -320,23 +296,16 @@ def place_peak_labels(
         return y
 
     for peak in plan.peaks:
-        x0, y0 = geo.bar_origin(peak.day, 1)
+        x0, _ = geo.bar_origin(peak.day, 1)
         x = x0 + (geo.width + geo.dx) / 2
-        y = y0 + plan.back[peak.day].value * scale + geo.dy + style.annotation_gap
+        y = geo.top + style.annotation_gap
         day = spec.days[peak.day]
         text = f"{peak.value:,} · {day.day} {MONTHS[day.month - 1]}"
         half = len(text) * GLYPH_WIDTH * font_px / 2
         x = min(max(x, geo.left + half), geo.right + geo.floor_dx - half)
-        y = max(
-            y, _bars_top(spec, plan, geo, x - half, x + half) + style.annotation_gap
-        )
         y = stack(x, y, half)
         if Box(x - half, y, x + half, y + height).overlaps(legend):
             x = max(legend.x0 - font_px / 2 - half, geo.left + half)
-            y = max(
-                y,
-                _bars_top(spec, plan, geo, x - half, x + half) + style.annotation_gap,
-            )
             y = stack(x, y, half)
         labels.append(
             PeakLabel(peak.series, text, x, y, Box(x - half, y, x + half, y + height))

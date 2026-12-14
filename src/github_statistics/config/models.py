@@ -72,8 +72,9 @@ class BackOnTie:
 
 @dataclass(frozen=True)
 class Render:
-    """Chart size, derivatives and colours."""
+    """Chart background, size, derivatives and colours."""
 
+    background: str = "transparent"
     width: int = 3840
     height: int = 2160
     derivatives: tuple[int, ...] = (1920,)

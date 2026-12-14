@@ -95,11 +95,12 @@ class TargetChart:
         return (self.chart.path, *self.derivatives, *svg)
 
 
-def _style(width: int, height: int) -> Style:
-    """The default style rendered at ``width`` by ``height`` pixels.
+def _style(width: int, height: int, background: str) -> Style:
+    """The style rendered at ``width`` by ``height`` pixels and ``background``.
 
     The renderer's geometry is fixed on its design canvas, so only the
     raster size changes, and only by a whole number of dots per inch.
+    The configuration word ``transparent`` maps to matplotlib's ``none``.
     """
     base = Style()
     dpi, remainder = divmod(base.reference_dpi * width, base.canvas_width)
@@ -109,7 +110,10 @@ def _style(width: int, height: int) -> Style:
             f" {base.canvas_width // base.reference_dpi}x"
             f"{base.canvas_height // base.reference_dpi}"
         )
-    return Style(dpi=dpi)
+    return Style(
+        dpi=dpi,
+        background="none" if background == "transparent" else background,
+    )
 
 
 def _subject(target: Target) -> str:
@@ -189,11 +193,11 @@ def render_target(
             subject=repo,
             repositories=(),
             views=(ALL_VIEW,),
-            style=_style(*DIRECT_SIZE),
+            style=_style(*DIRECT_SIZE, config.render.background),
             direct=True,
         )
         return _render(series, config, layout, now)
-    style = _style(config.render.width, config.render.height)
+    style = _style(config.render.width, config.render.height, config.render.background)
     oversized = [
         width
         for width in config.render.derivatives
