@@ -3,7 +3,7 @@
 {% extends "base.html.j2" %}
 {% from "macros.html.j2" import chart_image, coverage_list %}
 {% block main %}
-<h1>GitHub statistics</h1>
+<h1>GitHub Statistics</h1>
 <p class="note">Daily activity over {{ window }}.</p>
 {% for card in cards %}
 <section class="card">
@@ -24,8 +24,9 @@
   {% if not card.previews %}
   <p class="missing">Chart previews show the everyone view: add <code>all</code> to <code>classes</code> to show them.</p>
   {% endif %}
-  <p class="scope">{{ card.scope_rule }}</p>
+  <p class="scope">{{ card.scope_line }}</p>
+  {% if card.scope_details %}<p class="scope">{{ card.scope_details }}</p>{% endif %}
 </section>
 {% endfor %}
 {% endblock %}
-{% block footer %}Window: {{ window }}.{% endblock %}
+{% block footer %}<p>Window: {{ window }}.</p>{% endblock %}

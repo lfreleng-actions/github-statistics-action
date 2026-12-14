@@ -207,6 +207,7 @@ complete example (design Appendix A):
   },
   "classes": ["all", "member", "external", "org_bot", "external_bot"],
   "render": {
+    "background": "transparent",
     "width": 3840,
     "height": 2160,
     "derivatives": [1920],
@@ -233,6 +234,10 @@ complete example (design Appendix A):
   }
 }
 ```
+
+`render.background` defaults to `"transparent"` and also accepts an
+opaque `#RRGGBB` colour. `render.palette` overrides affect series colours,
+not chart furniture.
 
 ### Identities
 

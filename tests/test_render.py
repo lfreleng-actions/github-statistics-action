@@ -270,9 +270,6 @@ def test_master_is_4k_and_derivatives_have_the_requested_width(tmp_path: Path) -
             assert image.size == (width, width * 9 // 16)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="transparent RGBA rendering is not implemented yet"
-)
 def test_transparent_master_and_derivative_keep_alpha(tmp_path: Path) -> None:
     """The master and Lanczos derivative retain transparent pixels without edge halos."""
     from PIL import Image
@@ -283,11 +280,16 @@ def test_transparent_master_and_derivative_keep_alpha(tmp_path: Path) -> None:
         _spec([3, 1, 4], [2, 7, 1]),
         tmp_path / "chart.png",
         style=_small_style(),
+        svg=tmp_path / "chart.svg",
     )
+    assert chart.svg is not None
+    assert b"#FFFFFF" not in chart.svg.read_bytes().upper()
     derivative = write_derivatives(chart.path, [192])[0]
     with Image.open(chart.path) as master, Image.open(derivative) as downscaled:
         assert master.mode == downscaled.mode == "RGBA"
-        assert master.getpixel((0, 0)) == downscaled.getpixel((0, 0)) == (0, 0, 0, 0)
+        for image in (master, downscaled):
+            corner = image.getpixel((0, 0))
+            assert isinstance(corner, tuple) and len(corner) == 4 and corner[3] == 0
 
     source = Image.new("RGBA", (8, 8), (255, 255, 255, 0))
     for x in range(4):
@@ -299,7 +301,7 @@ def test_transparent_master_and_derivative_keep_alpha(tmp_path: Path) -> None:
     with Image.open(edge) as image:
         partial = [
             pixel
-            for pixel in image.getdata()
+            for pixel in image.get_flattened_data()
             if isinstance(pixel, tuple) and len(pixel) == 4 and 0 < pixel[3] < 255
         ]
     assert partial
@@ -308,7 +310,6 @@ def test_transparent_master_and_derivative_keep_alpha(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="neutral chart furniture is not implemented yet")
 def test_chart_text_and_furniture_use_neutral_colours() -> None:
     """Chart text is #767676 and translucent furniture uses neutral greys."""
     from github_statistics.render.model import Style
@@ -317,41 +318,32 @@ def test_chart_text_and_furniture_use_neutral_colours() -> None:
 
     assert style.text == style.muted == "#767676"
     assert style.floor == style.wall == style.gridline == "#808080"
-    assert getattr(style, "floor_alpha", 1) <= 0.12
-    assert getattr(style, "wall_alpha", 1) <= 0.12
-    assert 0.25 <= getattr(style, "gridline_alpha", 0) <= 0.6
+    assert style.no_data == "#767676"
+    assert style.partial_data == "#A0A0A0"
+    assert style.shadow_rgba[:3] == (0.5, 0.5, 0.5)
+    assert style.gap_alpha <= 0.25
+    assert style.floor_alpha <= 0.12
+    assert style.wall_alpha <= 0.12
+    assert 0.25 <= style.gridline_alpha <= 0.6
 
 
-@pytest.mark.xfail(strict=True, reason="peak labels need clear chart backgrounds")
-def test_peak_labels_do_not_overlap_wall_pixels(tmp_path: Path) -> None:
-    """Peak annotations have no translucent wall beneath their text bounds."""
-    from math import ceil, floor
-
-    from PIL import Image
-
+def test_peak_labels_stay_above_the_plot_box(tmp_path: Path) -> None:
+    """Even a seven-day low peak is labelled in the margin above the plot box."""
     from github_statistics.render import Style, render_chart
     from github_statistics.render.layout import Geometry
 
     first = [7, 0, 0, 0, 0, 0, 0]
+    second = [7, 0, 0, 0, 0, 0, 0]
     style = Style()
-    chart = render_chart(
-        _spec(first, [0] * len(first)), tmp_path / "chart.png", style=style
-    )
-    label = chart.peak_labels[0]
-    x0, x1 = ceil(label.box.x0 + 2), floor(label.box.x1 - 2)
-    y0 = ceil(chart.height - label.box.y1 + 2)
-    y1 = floor(chart.height - label.box.y0 - 2)
+    chart = render_chart(_spec(first, second), tmp_path / "chart.png", style=style)
     geo = Geometry.build(style, len(first))
-    sample_x = round(geo.right + geo.floor_dx - 3)
-    sample_y = round(
-        chart.height - (geo.bottom + geo.floor_dy + 3 * geo.scale(chart.plan.y_max))
+
+    assert len(chart.peak_labels) == 2
+    assert all(
+        label.box.y0 >= geo.top + style.annotation_gap for label in chart.peak_labels
     )
-
-    with Image.open(chart.path) as image:
-        wall_pixel = image.getpixel((sample_x, sample_y))
-        pixels = image.crop((x0, y0, x1, y1)).get_flattened_data()
-
-    assert wall_pixel not in pixels
+    assert not chart.peak_labels[0].box.overlaps(chart.peak_labels[1].box)
+    assert all(not label.box.overlaps(chart.legend_box) for label in chart.peak_labels)
 
 
 def test_opaque_chart_background_is_preserved(tmp_path: Path) -> None:
@@ -590,9 +582,8 @@ def test_spec_rejects_days_that_are_not_consecutive() -> None:
 
 
 @pytest.mark.parametrize("gap", ["none", "partial"])
-@pytest.mark.xfail(strict=True, reason="peak labels can overlap gap slabs")
-def test_peak_labels_clear_gap_slabs(tmp_path: Path, gap: str) -> None:
-    """Low-peak labels clear both no-data and partial-data slabs."""
+def test_peak_labels_are_above_gap_slabs(tmp_path: Path, gap: str) -> None:
+    """Labels remain above the plot box even when a gap slab reaches their footprint."""
     from github_statistics.render import Style, render_chart
     from github_statistics.render.layout import Geometry
 
@@ -610,9 +601,7 @@ def test_peak_labels_clear_gap_slabs(tmp_path: Path, gap: str) -> None:
     )
 
     geo = Geometry.build(style, len(first))
-    label = next(label for label in chart.peak_labels if label.series == "opened")
-    span = chart.plan.gaps[0]
-    slab_left = geo.left + span.start * geo.pitch
-    slab_right = geo.left + (span.stop - 1) * geo.pitch + geo.width + geo.floor_dx
-    if label.box.x0 < slab_right and slab_left < label.box.x1:
-        assert label.box.y0 >= geo.top + style.annotation_gap
+    assert chart.peak_labels
+    assert all(
+        label.box.y0 >= geo.top + style.annotation_gap for label in chart.peak_labels
+    )

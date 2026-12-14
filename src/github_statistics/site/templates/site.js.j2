@@ -7,7 +7,24 @@
 (function () {
   var options = {
     perPage: {{ per_page | tojson }},
-    perPageSelect: {{ per_page_select | tojson }}
+    perPageSelect: {{ per_page_select | tojson }},
+    classes: {
+      wrapper: globalThis.githubStatisticsTableClasses.wrapper,
+      top: globalThis.githubStatisticsTableClasses.top,
+      bottom: globalThis.githubStatisticsTableClasses.bottom,
+      search: globalThis.githubStatisticsTableClasses.search,
+      input: globalThis.githubStatisticsTableClasses.input,
+      selector: globalThis.githubStatisticsTableClasses.selector,
+      dropdown: globalThis.githubStatisticsTableClasses.dropdown,
+      table: globalThis.githubStatisticsTableClasses.table,
+      pagination: globalThis.githubStatisticsTableClasses.pagination,
+      active: globalThis.githubStatisticsTableClasses.active,
+      disabled: globalThis.githubStatisticsTableClasses.disabled,
+      hidden: globalThis.githubStatisticsTableClasses.hidden,
+      sorter: globalThis.githubStatisticsTableClasses.sorter,
+      ascending: globalThis.githubStatisticsTableClasses.ascending,
+      descending: globalThis.githubStatisticsTableClasses.descending
+    }
   };
 
   function numberColumns(table) {

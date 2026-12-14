@@ -87,7 +87,7 @@ class Style:
     Geometry is in design pixels on a ``canvas_width`` by
     ``canvas_height`` canvas. ``dpi`` sets only the raster size: the
     master is 3840x2160 at 240 dpi, and a lower ``dpi`` renders the same
-    picture smaller.
+    picture smaller. ``background="none"`` preserves transparency.
     """
 
     canvas_width: int = 3840
@@ -98,7 +98,7 @@ class Style:
     margin_left: float = 280.0
     margin_right: float = 210.0
     margin_bottom: float = 300.0
-    margin_top: float = 350.0
+    margin_top: float = 450.0
 
     bar_width: float = 0.62
     depth_x: float = 0.75
@@ -115,15 +115,19 @@ class Style:
     edge_shade: float = 0.62
     edge_width_px: float = 0.5
 
-    shadow_rgba: tuple[float, float, float, float] = (0.1, 0.12, 0.18, 0.16)
+    shadow_rgba: tuple[float, float, float, float] = (0.5, 0.5, 0.5, 0.16)
     shadow_ratio: float = 0.09
     shadow_max_pitch: float = 2.5
 
     gap_hatch: str = "////"
-    gap_alpha: float = 0.32
+    gap_alpha: float = 0.22
     hatch_width_pt: float = 0.6
     gridline_width_px: float = 2.0
     separator_width_px: float = 2.0
+    floor_alpha: float = 0.1
+    wall_alpha: float = 0.1
+    gridline_alpha: float = 0.45
+    separator_alpha: float = 0.35
 
     text_x: float = 120.0
     title_y: float = 2070.0

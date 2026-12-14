@@ -171,11 +171,11 @@ def test_loads_applies_defaults() -> None:
         True,
     )
     assert config.window.days == 365
+    assert config.render.background == "transparent"
     assert config.render.back_on_tie.workflows == "jobs"
     assert config.identities.org_bots is None
 
 
-@pytest.mark.xfail(strict=True, reason="render.background is not implemented yet")
 @pytest.mark.parametrize("background", ["transparent", "#F6F7F9"])
 def test_render_background_accepts_transparency_and_hex(background: str) -> None:
     """Render backgrounds accept transparency or an opaque six-digit colour."""
@@ -183,10 +183,9 @@ def test_render_background_accepts_transparency_and_hex(background: str) -> None
 
     config = loads(_raw(render={"background": background}))
 
-    assert getattr(config.render, "background", None) == background
+    assert config.render.background == background
 
 
-@pytest.mark.xfail(strict=True, reason="render.background is not implemented yet")
 @pytest.mark.parametrize("background", ["", "none", "#12345", "#12345678", "red"])
 def test_render_background_rejects_other_values(background: str) -> None:
     """Render backgrounds reject values other than transparent or #RRGGBB."""

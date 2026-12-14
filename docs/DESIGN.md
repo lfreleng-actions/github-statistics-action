@@ -1542,7 +1542,7 @@ ever hidden that should show.
 
 The renderer works in pixel coordinates on a full-figure axes at the
 master size, 3840×2160 (`figsize` 16×9 in at 240 dpi). The plot area
-runs from x = 280 to `W - 210` and from y = 300 to `H - 350`. For a
+runs from x = 280 to `W - 210` and from y = 300 to `H - 450`. For a
 plot width `P` and `N` days the pitch is `p = P / N`; bar width
 `0.62 p`; the depth vector `d = (0.75 p, 0.45 p)` in pixels. Short
 windows cap the `p` that `d` follows at 64 px, so the floor and wall
@@ -1569,14 +1569,20 @@ Composition:
 - A floor plane reaching back `2.8 d` from the baseline, with month
   separators and `Mon YYYY` labels centred under each month (every
   second or third month on long windows, so labels never collide); a
-  back wall standing on the floor's far edge with white gridlines at
-  round values (1, 2, 2.5 or 5 × 10ⁿ, about six lines). The top tick
-  sets the vertical scale.
+  neutral-grey floor and wall at low alpha, and a back wall standing
+  on the floor's far edge with neutral-grey gridlines at moderate
+  alpha at round values (1, 2, 2.5 or 5 × 10ⁿ, about six lines). The
+  top tick sets the vertical scale.
 - Legend with 3D swatches at top right; one annotation per series
-  marking its highest day (`value · D Mon`), placed above that bar
-  and any taller bar beneath the label, or left of the legend when it
-  would reach into it; a footer with coverage, tool version, and the
-  scope rule in words.
+  marking its highest day (`value · D Mon`), placed in the margin above
+  the wall at a fixed height, or left of the legend when it would reach
+  into it; a footer with coverage, tool version, and the scope rule in
+  words.
+- Every chart label uses mid-grey `#767676`, which has at least 4.5:1
+  contrast against both black and white. Peak labels sit above the plot
+  box, so the wall, gridlines and gap slabs cannot reduce their
+  contrast. The figure is transparent by default;
+  `render.background` can instead set an opaque `#RRGGBB` background.
 - Default palette: Okabe–Ito pairs, colour-blind safe and distinct when
   swapped: opened `#0072B2` / closed `#E69F00`; runs `#009E73` / jobs
   `#CC79A7`; succeeded `#009E73` / failed `#D55E00`; approved
@@ -1589,8 +1595,9 @@ Composition:
 ### 8.3 Gap days
 
 A day whose coverage is partial or none gets a hatched, translucent
-slab in neutral grey that rises from the baseline to the top of the
-wall at that day's position, following the depth vector. A day with
+slab in neutral grey at an alpha that reads on both black and white,
+which rises from the baseline to the top of the wall at that day's
+position, following the depth vector. A day with
 no data gets the slab and no bars. A partial day keeps its bars,
 drawn from the values the store holds, with the slab over them so
 they show through it: a lower bound, "at least this much", with no
@@ -1625,14 +1632,15 @@ Under `<output>/<owner>/`, with hyphens for underscores in file names
 (`pull-requests-org-bot.png`):
 
 - `img/<metric>-<class>.png` at `render.width`×`render.height`
-  (3840×2160), the master. Both sides are the same whole number
-  times 16 and 9, since the size scales the §8.2 geometry by its dots
-  per inch alone.
+  (3840×2160), the RGBA master, transparent unless
+  `render.background` sets a colour. Both sides are the same whole
+  number times 16 and 9, since the size scales the §8.2 geometry by
+  its dots per inch alone.
 - `img/<metric>-<class>-<width>.png` per width in `render.derivatives`
-  (1920), a Lanczos downscale by Pillow for inline use through
-  `srcset`; the page links to the master. Each width lies within
-  1..`render.width`; `render` refuses one outside it before writing a
-  file.
+  (1920), an RGBA Lanczos downscale by Pillow with alpha retained for
+  inline use through `srcset`; the page links to the master. Each width
+  lies within 1..`render.width`; `render` refuses one outside it before
+  writing a file.
 - `img/<metric>-<class>.svg` when `render.svg` is on (off by default),
   saved from the same figure as the master. Each face keeps the flat
   colour the PNG gives it, with no gradient and no embedded raster.
@@ -1687,6 +1695,7 @@ site/
   index.html              landing: one card per target with headline
                           numbers and the `all` 1920-px charts
   assets/site.css         own stylesheet, no framework
+  assets/theme.js         first-paint theme selection and toggle
   assets/site.js          table set-up, rendered from site.js.j2
   <owner>/index.html      charts (tabs: everyone / members / external
                           contributors / our bots / external bots),
@@ -1697,6 +1706,16 @@ site/
   <owner>/repos/<name>/   with `site.repository_pages` on: a page per
                           active repository, its `img/` and `data/`
 ```
+
+The site defaults to a black dark theme and has a header toggle to switch
+to a white light theme. The script stores the selection in
+`localStorage["github-statistics-theme"]` and ignores the system
+preference; it writes no cookies. A same-origin script applies the saved
+choice before first paint and reveals the hidden button after the
+document loads. Without JavaScript, the page stays dark and the button
+stays hidden. Keep the existing CSP; all scripts and styles stay external.
+Charts use the content column's full width rather than breaking out to
+the viewport.
 
 `site.repository_pages` (off by default; `--repository-pages`, action
 input `repository_pages`) adds a page per repository in scope on the
@@ -1764,10 +1783,12 @@ means public membership of the `member_orgs` organisations, and names
 the other members §7.1 counts: those the `members` list names, and the
 owner of a target owned by a user. With `dated_membership` on, it adds
 that membership counts by day and how the table classes a part-window
-member. The footer gives the generation date
-(the date alone, from the caller's clock), the tool version, the window
-and the scope rule in words; for an `include` of exact names the rule
-lists the names and says the `scan_*` toggles do not apply. The landing
+member. The target footer gives the generated date and tool version,
+window, scope, and exclusions/inclusions on separate lines; the landing
+footer shows the generated date and window. The landing card's
+scope note uses the same scope and exclusions/inclusions lines. Exact
+include patterns appear in the scope line; the page includes each named
+repository regardless of its archived, fork or template state. The landing
 card shows each charted metric's `all` chart, and names each one
 `render` has not written; when `classes` leaves out `all`, it shows none
 and says to add `all` to `classes`.
@@ -2306,6 +2327,7 @@ and nothing published lets a reader infer it.
   },
   "classes": ["all", "member", "external", "org_bot", "external_bot"],
   "render": {
+    "background": "transparent",
     "width": 3840,
     "height": 2160,
     "derivatives": [1920],

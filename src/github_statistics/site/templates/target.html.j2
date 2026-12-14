@@ -2,10 +2,11 @@
 {# SPDX-FileCopyrightText: 2026 The Linux Foundation #}
 {% extends "base.html.j2" %}
 {% from "macros.html.j2" import chart_image, coverage_list %}
-{% block title %}{{ title }} · GitHub statistics{% endblock %}
+{% block title %}{{ title }} · GitHub Statistics{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ datatables_css_url }}" integrity="{{ datatables_css_sri }}" crossorigin="anonymous">
 <script src="{{ datatables_js_url }}" integrity="{{ datatables_js_sri }}" crossorigin="anonymous" defer></script>
+<script src="{{ root }}assets/table-classes.js" defer></script>
 <script src="{{ root }}assets/site.js" defer></script>
 {% endblock %}
 {% block main %}
@@ -103,4 +104,8 @@
   {% endif %}
 </section>
 {% endblock %}
-{% block footer %}Window: {{ window }}. Scope: {{ scope_rule }}{% endblock %}
+{% block footer %}
+<p>Window: {{ window }}.</p>
+<p>{{ scope_line }}</p>
+{% if scope_details %}<p>{{ scope_details }}</p>{% endif %}
+{% endblock %}

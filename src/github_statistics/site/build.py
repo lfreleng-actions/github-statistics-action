@@ -64,7 +64,7 @@ TEMPLATES = (
     "target.html.j2",
     "site.js.j2",
 )
-ASSETS = ("site.css",)
+ASSETS = ("site.css", "theme.js", "table-classes.js")
 # The stems of the JSON documents `export` writes (the keys of
 # `github_statistics.export.build_documents`), in the order linked.
 DATA_DOCUMENTS = (
@@ -148,33 +148,31 @@ def _window(series: TargetSeries) -> str:
     )
 
 
-def _scope_rule(target: Target) -> str:
-    """The rule that selects ``target``'s repositories, in words.
-
-    Where every ``include`` entry is an exact name the resolver reads
-    those repositories alone and keeps each whatever its archived, fork
-    or template state, so the rule says that rather than the toggles.
-    """
-    if target.include and all(map(is_exact, target.include)):
-        return (
-            f"Public repositories of {target.owner} named"
-            f" {', '.join(target.include)}; a named repository counts"
-            " whether or not it is archived, a fork or a template."
-        )
-    chosen = f"public repositories of {target.owner}"
+def _scope_rule(target: Target) -> tuple[str, str]:
+    """Return separate scope and inclusion/exclusion lines for ``target``."""
+    scope = f"Scope: public repositories of {target.owner}"
     if target.include:
-        chosen += f" matching {', '.join(target.include)}"
-    if target.exclude:
-        chosen += f", except {', '.join(target.exclude)}"
-    if not (target.include or target.exclude):
-        chosen = f"all {chosen}"
-    kinds = (
-        ("archived repositories", target.scan_archived),
-        ("forks", target.scan_forks),
-        ("templates", target.scan_templates),
-    )
-    flags = [f"{name} {'included' if on else 'left out'}" for name, on in kinds]
-    return f"{chosen[0].upper()}{chosen[1:]}; {', '.join(flags)}."
+        scope += f" matching {', '.join(target.include)}"
+    scope += "."
+    exact_names = target.include and all(map(is_exact, target.include))
+    if exact_names:
+        excluded: list[str] = []
+        included = ["archived repositories", "forks", "templates"]
+    else:
+        excluded = list(target.exclude)
+        included = []
+        for name, enabled in (
+            ("archived repositories", target.scan_archived),
+            ("forks", target.scan_forks),
+            ("templates", target.scan_templates),
+        ):
+            (included if enabled else excluded).append(name)
+    details = []
+    if excluded:
+        details.append(f"Excluded: {', '.join(excluded)}")
+    if included:
+        details.append(f"Included: {', '.join(included)}")
+    return scope, f"{'. '.join(details)}." if details else ""
 
 
 def _total(series: TargetSeries, metric: str, key: str, view: str = "all") -> int:
@@ -302,9 +300,12 @@ def _target_page(
         for stem in DATA_DOCUMENTS
         if (data_dir / f"{stem}.json").is_file()
     ]
-    scope_rule = _scope_rule(site.target)
+    scope_line, scope_details = _scope_rule(site.target)
     if site.repository:
-        scope_rule = f"{site.repository} alone, within: {scope_rule}"
+        scope_line = (
+            f"Scope: {site.repository} alone, within "
+            f"{scope_line.removeprefix('Scope: ')}"
+        )
     return {
         "owner": site.target.owner,
         "title": site.repository or site.target.owner,
@@ -324,7 +325,8 @@ def _target_page(
         "repositories": site.repositories,
         "downloads": downloads,
         "window": _window(site.series),
-        "scope_rule": scope_rule,
+        "scope_line": scope_line,
+        "scope_details": scope_details,
         "coverage_lines": coverage_lines(site),
     }
 
@@ -350,6 +352,7 @@ def _card(
                 "href": f"{directory}/{chart['href']}",
             }
         charts.append({"heading": HEADINGS[metric], "chart": chart})
+    scope_line, scope_details = _scope_rule(site.target)
     return {
         "owner": site.target.owner,
         "href": f"{directory}/index.html",
@@ -357,7 +360,8 @@ def _card(
         "coverage_lines": coverage_lines(site),
         "charts": charts,
         "previews": previews,
-        "scope_rule": _scope_rule(site.target),
+        "scope_line": scope_line,
+        "scope_details": scope_details,
     }
 
 

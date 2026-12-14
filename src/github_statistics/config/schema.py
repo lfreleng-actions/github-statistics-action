@@ -121,6 +121,13 @@ SCHEMA: dict[str, Any] = {
         },
         "render": _object(
             {
+                "background": {
+                    "type": "string",
+                    "anyOf": [
+                        {"const": "transparent"},
+                        {"pattern": "^#[0-9A-Fa-f]{6}$"},
+                    ],
+                },
                 "width": {"type": "integer", "minimum": 1},
                 "height": {"type": "integer", "minimum": 1},
                 "derivatives": {

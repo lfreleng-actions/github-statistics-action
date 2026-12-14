@@ -43,7 +43,12 @@ from .model import (
 )
 
 
-def _draw_backdrop(ax: Axes, plan: ChartPlan, style: Style, geo: Geometry) -> None:
+def _draw_backdrop(
+    ax: Axes,
+    plan: ChartPlan,
+    style: Style,
+    geo: Geometry,
+) -> None:
     """Draw the floor, the back wall, its gridlines and tick labels, and month furniture."""
     floor = [
         (geo.left, geo.bottom),
@@ -53,15 +58,23 @@ def _draw_backdrop(ax: Axes, plan: ChartPlan, style: Style, geo: Geometry) -> No
     ]
     wall_left, wall_right = geo.left + geo.floor_dx, geo.right + geo.floor_dx
     wall_bottom = geo.bottom + geo.floor_dy
-    wall = [
-        (wall_left, wall_bottom),
-        (wall_right, wall_bottom),
-        (wall_right, geo.top),
-        (wall_left, geo.top),
-    ]
     ax.add_collection(
         PolyCollection(
-            [floor, wall], facecolors=[style.floor, style.wall], linewidths=0, zorder=1
+            [
+                floor,
+                [
+                    (wall_left, wall_bottom),
+                    (wall_right, wall_bottom),
+                    (wall_right, geo.top),
+                    (wall_left, geo.top),
+                ],
+            ],
+            facecolors=[
+                (*to_rgb(style.floor), style.floor_alpha),
+                (*to_rgb(style.wall), style.wall_alpha),
+            ],
+            linewidths=0,
+            zorder=1,
         )
     )
     scale = geo.scale(plan.y_max)
@@ -70,7 +83,13 @@ def _draw_backdrop(ax: Axes, plan: ChartPlan, style: Style, geo: Geometry) -> No
         for t in plan.ticks[1:]
     ]
     ax.add_collection(
-        _lines(grid, style.gridline, px_to_pt(style, style.gridline_width_px), zorder=2)
+        _lines(
+            grid,
+            style.gridline,
+            px_to_pt(style, style.gridline_width_px),
+            zorder=2,
+            alpha=style.gridline_alpha,
+        )
     )
     for tick in plan.ticks:
         ax.text(
@@ -96,6 +115,7 @@ def _draw_backdrop(ax: Axes, plan: ChartPlan, style: Style, geo: Geometry) -> No
             style.separator,
             px_to_pt(style, style.separator_width_px),
             zorder=2,
+            alpha=style.separator_alpha,
         )
     )
     for label in plan.month_labels:
@@ -112,7 +132,12 @@ def _draw_backdrop(ax: Axes, plan: ChartPlan, style: Style, geo: Geometry) -> No
 
 
 def _lines(
-    segments: list[list[Point]], colour: str, width: float, zorder: float
+    segments: list[list[Point]],
+    colour: str,
+    width: float,
+    zorder: float,
+    *,
+    alpha: float = 1.0,
 ) -> PolyCollection:
     """Draw open polylines as a collection of unfilled polygons."""
     return PolyCollection(
@@ -121,6 +146,7 @@ def _lines(
         facecolors="none",
         edgecolors=colour,
         linewidths=width,
+        alpha=alpha,
         zorder=zorder,
     )
 
@@ -292,6 +318,7 @@ def render_chart(
         )
         FigureCanvasAgg(figure)
         ax = figure.add_axes((0.0, 0.0, 1.0, 1.0))
+        ax.set_facecolor("none")
         ax.set_xlim(0, style.canvas_width)
         ax.set_ylim(0, style.canvas_height)
         ax.set_axis_off()
@@ -308,6 +335,7 @@ def render_chart(
             format="png",
             dpi=style.dpi,
             facecolor=style.background,
+            transparent=style.background == "none",
             metadata={"Software": None},
         )
         if svg is not None:
@@ -316,6 +344,7 @@ def render_chart(
                 svg,
                 format="svg",
                 facecolor=style.background,
+                transparent=style.background == "none",
                 metadata={"Date": None, "Creator": None},
             )
     width, height = (round(v) for v in figure.get_size_inches() * style.dpi)
