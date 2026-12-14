@@ -25,7 +25,8 @@
   <p class="missing">Chart previews show the everyone view: add <code>all</code> to <code>classes</code> to show them.</p>
   {% endif %}
   <p class="scope">{{ card.scope_line }}</p>
-  {% if card.scope_details %}<p class="scope">{{ card.scope_details }}</p>{% endif %}
+  {% if card.excluded_line %}<p class="scope">{{ card.excluded_line }}</p>{% endif %}
+  {% if card.included_line %}<p class="scope">{{ card.included_line }}</p>{% endif %}
 </section>
 {% endfor %}
 {% endblock %}

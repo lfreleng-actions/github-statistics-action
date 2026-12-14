@@ -353,19 +353,18 @@ def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> 
 
 
 def test_footer_and_scope_note_use_separate_lines(tmp_path: Path) -> None:
-    """The target footer has four paragraphs, while landing pages keep two."""
+    """Target footer and card scope details each use separate paragraphs."""
     site = _site(tmp_path, "acme")
     target = (site / "acme" / "index.html").read_text(encoding="utf-8")
     landing = (site / "index.html").read_text(encoding="utf-8")
     target_footer = target.partition("<footer")[2].partition("</footer>")[0]
     landing_footer = landing.partition("<footer")[2].partition("</footer>")[0]
-    card_scope = [line for line in landing.splitlines() if 'class="scope"' in line]
-
-    assert target_footer.count("<p>") == 4
+    assert target_footer.count("<p>") == 5
     assert landing_footer.count("<p>") == 2
-    assert len(card_scope) == 2
+    assert landing.count('<p class="scope">') == 3
     assert "Scope: public repositories of acme." in target
-    assert "Excluded: archived repositories, forks. Included: templates." in target
+    assert "Excluded: archived repositories, forks." in target_footer
+    assert "Included: templates." in target_footer
 
 
 def test_hostile_login_and_repository_are_escaped(tmp_path: Path) -> None:
@@ -603,7 +602,28 @@ def test_scope_rule_for_exact_names_drops_the_toggles(tmp_path: Path) -> None:
         text = (tmp_path / "out" / page).read_text(encoding="utf-8")
         assert "Scope: public repositories of acme matching a." in text, page
         assert "Included: archived repositories, forks, templates." in text, page
+        assert "Excluded:" not in text, page
         assert "left out" not in text, page
+
+
+def test_scope_rule_omits_empty_included_line() -> None:
+    """Do not render an Included line when every repository kind is excluded."""
+    from github_statistics.config import Target
+    from github_statistics.site.build import _scope_rule
+
+    scope, excluded, included = _scope_rule(
+        Target(
+            "acme",
+            exclude=("private",),
+            scan_archived=False,
+            scan_forks=False,
+            scan_templates=False,
+        )
+    )
+
+    assert scope == "Scope: public repositories of acme."
+    assert excluded == ("Excluded: private, archived repositories, forks, templates.")
+    assert included is None
 
 
 def test_landing_card_names_each_missing_chart(tmp_path: Path) -> None:

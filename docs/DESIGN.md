@@ -1784,10 +1784,10 @@ the other members §7.1 counts: those the `members` list names, and the
 owner of a target owned by a user. With `dated_membership` on, it adds
 that membership counts by day and how the table classes a part-window
 member. The target footer gives the generated date and tool version,
-window, scope, and exclusions/inclusions on separate lines; the landing
-footer shows the generated date and window. The landing card's
-scope note uses the same scope and exclusions/inclusions lines. Exact
-include patterns appear in the scope line; the page includes each named
+window, `Scope`, and separate `Excluded` and `Included` lines when
+non-empty; the landing footer shows the generated date and window. The
+landing card's scope note uses the same three lines. Exact include
+patterns appear in the scope line; the page includes each named
 repository regardless of its archived, fork or template state. The landing
 card shows each charted metric's `all` chart, and names each one
 `render` has not written; when `classes` leaves out `all`, it shows none

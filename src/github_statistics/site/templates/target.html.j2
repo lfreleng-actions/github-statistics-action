@@ -107,5 +107,6 @@
 {% block footer %}
 <p>Window: {{ window }}.</p>
 <p>{{ scope_line }}</p>
-{% if scope_details %}<p>{{ scope_details }}</p>{% endif %}
+{% if excluded_line %}<p>{{ excluded_line }}</p>{% endif %}
+{% if included_line %}<p>{{ included_line }}</p>{% endif %}
 {% endblock %}

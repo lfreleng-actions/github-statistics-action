@@ -148,8 +148,8 @@ def _window(series: TargetSeries) -> str:
     )
 
 
-def _scope_rule(target: Target) -> tuple[str, str]:
-    """Return separate scope and inclusion/exclusion lines for ``target``."""
+def _scope_rule(target: Target) -> tuple[str, str | None, str | None]:
+    """Return separate scope, exclusion and inclusion lines for ``target``."""
     scope = f"Scope: public repositories of {target.owner}"
     if target.include:
         scope += f" matching {', '.join(target.include)}"
@@ -167,12 +167,9 @@ def _scope_rule(target: Target) -> tuple[str, str]:
             ("templates", target.scan_templates),
         ):
             (included if enabled else excluded).append(name)
-    details = []
-    if excluded:
-        details.append(f"Excluded: {', '.join(excluded)}")
-    if included:
-        details.append(f"Included: {', '.join(included)}")
-    return scope, f"{'. '.join(details)}." if details else ""
+    excluded_line = f"Excluded: {', '.join(excluded)}." if excluded else None
+    included_line = f"Included: {', '.join(included)}." if included else None
+    return scope, excluded_line, included_line
 
 
 def _total(series: TargetSeries, metric: str, key: str, view: str = "all") -> int:
@@ -300,7 +297,7 @@ def _target_page(
         for stem in DATA_DOCUMENTS
         if (data_dir / f"{stem}.json").is_file()
     ]
-    scope_line, scope_details = _scope_rule(site.target)
+    scope_line, excluded_line, included_line = _scope_rule(site.target)
     if site.repository:
         scope_line = (
             f"Scope: {site.repository} alone, within "
@@ -326,7 +323,8 @@ def _target_page(
         "downloads": downloads,
         "window": _window(site.series),
         "scope_line": scope_line,
-        "scope_details": scope_details,
+        "excluded_line": excluded_line,
+        "included_line": included_line,
         "coverage_lines": coverage_lines(site),
     }
 
@@ -352,7 +350,7 @@ def _card(
                 "href": f"{directory}/{chart['href']}",
             }
         charts.append({"heading": HEADINGS[metric], "chart": chart})
-    scope_line, scope_details = _scope_rule(site.target)
+    scope_line, excluded_line, included_line = _scope_rule(site.target)
     return {
         "owner": site.target.owner,
         "href": f"{directory}/index.html",
@@ -361,7 +359,8 @@ def _card(
         "charts": charts,
         "previews": previews,
         "scope_line": scope_line,
-        "scope_details": scope_details,
+        "excluded_line": excluded_line,
+        "included_line": included_line,
     }
 
 
