@@ -486,6 +486,41 @@ def test_footer_date_comes_from_now_and_script_holds_no_data(tmp_path: Path) -> 
     assert "SPDX" not in script
     assert "onerror" not in script
     assert "simpleDatatables.DataTable" in script
+    assert "perPage: 50" in script
+    assert "perPageSelect: [25, 50, 100, 250]" in script
+
+
+def test_site_page_size_zero_disables_paging_and_keeps_all_rows(
+    tmp_path: Path,
+) -> None:
+    """A zero page size shows every contributor and repository without paging."""
+    _seed(tmp_path / "cache", "acme", "acme/a", "alice")
+    config = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 0}})
+
+    result = _run(tmp_path, "site", "acme", extra=("--config-data", config))
+
+    assert result.exit_code == 0, result.output
+    script = (tmp_path / "site" / "assets" / "site.js").read_text("utf-8")
+    text = (tmp_path / "site" / "acme" / "index.html").read_text("utf-8")
+    page = _Page(text)
+    assert "paging: false" in script
+    assert "perPageSelect" not in script
+    assert sum(tag == "tr" for tag, _ in page.tags) == 5
+    assert "alice" in text
+    assert "acme/a" in text
+
+
+def test_site_page_size_adds_the_configured_value_to_selector(tmp_path: Path) -> None:
+    """A positive page size is selected initially and offered in the selector."""
+    _seed(tmp_path / "cache", "acme", "acme/a", "alice")
+    config = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 75}})
+
+    result = _run(tmp_path, "site", "acme", extra=("--config-data", config))
+
+    assert result.exit_code == 0, result.output
+    script = (tmp_path / "site" / "assets" / "site.js").read_text("utf-8")
+    assert "perPage: 75" in script
+    assert "perPageSelect: [25, 50, 75, 100, 250]" in script
 
 
 def test_membership_note_follows_the_identity_lists(tmp_path: Path) -> None:

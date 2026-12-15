@@ -79,6 +79,7 @@ def _build(**values: Any) -> SharedOptions:
         max_minutes=values["max_minutes"],
         token_env=values["token_env"] or None,
         repository_pages=values["repository_pages"],
+        per_page=values["per_page"],
         identities=Identities(
             org_bots=_identity(values["org_bots"]),
             external_bots=_identity(values["external_bots"]),
@@ -152,6 +153,7 @@ def _parameters() -> list[inspect.Parameter]:
             None,
             "Write a page per active repository (§8.5).",
         ),
+        _option("per_page", number, "N", "Initial table page size; 0 shows every row."),
         _option(
             "org_bots", lists, "LOGINS", f"The organisation's bots; {_IDENTITY_HELP}."
         ),

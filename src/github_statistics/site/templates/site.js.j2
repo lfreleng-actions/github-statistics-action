@@ -6,8 +6,12 @@
 // simple-datatables script loaded. Without it the tables stay plain.
 (function () {
   var options = {
+{% if per_page == 0 %}
+    paging: false,
+{% else %}
     perPage: {{ per_page | tojson }},
     perPageSelect: {{ per_page_select | tojson }},
+{% endif %}
     classes: {
       wrapper: globalThis.githubStatisticsTableClasses.wrapper,
       top: globalThis.githubStatisticsTableClasses.top,

@@ -93,9 +93,10 @@ class Contributors:
 
 @dataclass(frozen=True)
 class Site:
-    """Which optional pages the site carries."""
+    """Which optional pages the site carries and the tables' initial page size."""
 
     repository_pages: bool = False
+    per_page: int = 50
 
 
 @dataclass(frozen=True)

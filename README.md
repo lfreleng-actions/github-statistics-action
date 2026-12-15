@@ -78,31 +78,32 @@ know. List inputs accept commas, spaces or newlines between items.
 
 <!-- markdownlint-disable MD013 -->
 
-| Input              | Description                                                                      |
-| ------------------ | -------------------------------------------------------------------------------- |
-| `command`          | `run` (default) or `scope`                                                       |
-| `config`           | Configuration as JSON, raw or base64; see [Configuration](#configuration)        |
-| `org`              | Owner to report on: shorthand for a one-target configuration                     |
-| `repositories`     | Repository names or globs to keep                                                |
-| `exclude`          | Repository names or globs to drop; refused together with `repositories`          |
-| `repo`             | `owner/name` for repository scope                                                |
-| `token`            | Token to read GitHub with (default: the job's `github.token`)                    |
-| `days`             | Window length in days                                                            |
-| `until`            | Last day of the window, `YYYY-MM-DD` (default: yesterday, UTC)                   |
-| `output_dir`       | Site root (default `site`)                                                       |
-| `cache_dir`        | Store root (default `~/.cache/github-statistics`)                                |
-| `budget`           | REST requests this run may spend                                                 |
-| `max_minutes`      | Minutes collection may take (default: no limit); the stages after it still run   |
-| `refresh`          | `true` to ignore watermarks and re-read the window (`run`)                       |
-| `strict`           | `true` to exit 2 when a repository was unreadable (`run`)                        |
-| `org_bots`         | The organisation's own bots; replaces the configured list                        |
-| `external_bots`    | Bots from outside the organisation; replaces the configured list                 |
-| `members`          | Humans counted as members; replaces the configured list                          |
-| `member_orgs`      | Organisations whose public members count; replaces the configured list           |
-| `ignore_logins`    | Accounts left out of every output; replaces the configured list                  |
-| `dated_membership` | `true` or `false`: count a public member on the days of its membership alone     |
-| `repository_pages` | `true` or `false`: add a page per active repository (`site.repository_pages`)    |
-| `tool_version`     | `github-statistics` release to run instead of the action's own source            |
+| Input              | Description                                                                    |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `command`          | `run` (default) or `scope`                                                     |
+| `config`           | Configuration as JSON, raw or base64; see [Configuration](#configuration)      |
+| `org`              | Owner to report on: shorthand for a one-target configuration                   |
+| `repositories`     | Repository names or globs to keep                                              |
+| `exclude`          | Repository names or globs to drop; refused together with `repositories`        |
+| `repo`             | `owner/name` for repository scope                                              |
+| `token`            | Token to read GitHub with (default: the job's `github.token`)                  |
+| `days`             | Window length in days                                                          |
+| `until`            | Last day of the window, `YYYY-MM-DD` (default: yesterday, UTC)                 |
+| `output_dir`       | Site root (default `site`)                                                     |
+| `cache_dir`        | Store root (default `~/.cache/github-statistics`)                              |
+| `budget`           | REST requests this run may spend                                               |
+| `max_minutes`      | Minutes collection may take (default: no limit); the stages after it still run |
+| `refresh`          | `true` to ignore watermarks and re-read the window (`run`)                     |
+| `strict`           | `true` to exit 2 when a repository was unreadable (`run`)                      |
+| `org_bots`         | The organisation's own bots; replaces the configured list                      |
+| `external_bots`    | Bots from outside the organisation; replaces the configured list               |
+| `members`          | Humans counted as members; replaces the configured list                        |
+| `member_orgs`      | Organisations whose public members count; replaces the configured list         |
+| `ignore_logins`    | Accounts left out of every output; replaces the configured list                |
+| `dated_membership` | `true` or `false`: count a public member on the days of its membership alone   |
+| `repository_pages` | `true` or `false`: add a page per active repository (`site.repository_pages`)  |
+| `per_page`         | Initial table page size (`site.per_page`); `0` shows every row                 |
+| `tool_version`     | `github-statistics` release to run instead of the action's own source          |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -222,7 +223,7 @@ complete example (design Appendix A):
   "contributors": { "top_n": 100, "columns": [] },
   "budget": { "rest": 3000, "graphql_points": 1500, "reserve": 500 },
   "output": { "directory": "site" },
-  "site": { "repository_pages": false },
+  "site": { "repository_pages": false, "per_page": 50 },
   "cache": { "directory": null },
   "notify": {
     "degraded": {
@@ -234,6 +235,12 @@ complete example (design Appendix A):
   }
 }
 ```
+
+`site.per_page` is a non-negative integer that defaults to `50`.
+Setting it to `0` shows every row without paging; positive values set
+the initial page size and join the selector when not already offered.
+The CLI `--per-page` flag and action `per_page` input override
+the configured value.
 
 `render.background` defaults to `"transparent"` and also accepts an
 opaque `#RRGGBB` colour. `render.palette` overrides affect series colours,
@@ -284,21 +291,22 @@ organisation, and the nearest one of a name wins:
 
 <!-- markdownlint-disable MD013 -->
 
-| Name                        | Kind               | Purpose                                                                         |
-| --------------------------- | ------------------ | ------------------------------------------------------------------------------- |
-| `LF_RELENG_BOT_CLIENT_ID`   | Variable           | Client ID of the organisation App that mints the read token                     |
-| `LF_RELENG_BOT_PRIVATE_KEY` | Secret             | Private key of that App                                                         |
-| `GHS_CONFIG`                | Secret or variable | Configuration JSON, raw or base64; the secret wins when both exist              |
-| `GHS_STORE_KEY`             | Secret             | Passphrase that encrypts the store in the cache and the artifact                |
-| `GHS_ORG_BOTS`              | Variable           | Feeds the `org_bots` input                                                      |
-| `GHS_EXTERNAL_BOTS`         | Variable           | Feeds the `external_bots` input                                                 |
-| `GHS_MEMBERS`               | Variable           | Feeds the `members` input                                                       |
-| `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                                   |
-| `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                                 |
-| `GHS_DATED_MEMBERSHIP`      | Variable           | Not passed yet: set `identities.dated_membership` in `GHS_CONFIG`               |
-| `GHS_REPOSITORY_PAGES`      | Variable           | Feeds the `repository_pages` input                                              |
-| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices                  |
-| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices                           |
+| Name                        | Kind               | Purpose                                                            |
+| --------------------------- | ------------------ | ------------------------------------------------------------------ |
+| `LF_RELENG_BOT_CLIENT_ID`   | Variable           | Client ID of the organisation App that mints the read token        |
+| `LF_RELENG_BOT_PRIVATE_KEY` | Secret             | Private key of that App                                            |
+| `GHS_CONFIG`                | Secret or variable | Configuration JSON, raw or base64; the secret wins when both exist |
+| `GHS_STORE_KEY`             | Secret             | Passphrase that encrypts the store in the cache and the artifact   |
+| `GHS_ORG_BOTS`              | Variable           | Feeds the `org_bots` input                                         |
+| `GHS_EXTERNAL_BOTS`         | Variable           | Feeds the `external_bots` input                                    |
+| `GHS_MEMBERS`               | Variable           | Feeds the `members` input                                          |
+| `GHS_MEMBER_ORGS`           | Variable           | Feeds the `member_orgs` input                                      |
+| `GHS_IGNORE_LOGINS`         | Variable           | Feeds the `ignore_logins` input                                    |
+| `GHS_DATED_MEMBERSHIP`      | Variable           | Not passed yet: set `identities.dated_membership` in `GHS_CONFIG`  |
+| `GHS_REPOSITORY_PAGES`      | Variable           | Feeds the `repository_pages` input                                 |
+| `GHS_PER_PAGE`              | Variable           | Not passed yet: set `site.per_page` in `GHS_CONFIG`                |
+| `SLACK_BOT_TOKEN`           | Secret             | Bot token that posts the failure and degraded-coverage notices     |
+| `SLACK_CHANNEL_ID`          | Variable           | Channel for the failure and degraded-coverage notices              |
 
 <!-- markdownlint-enable MD013 -->
 

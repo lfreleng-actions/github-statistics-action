@@ -39,6 +39,7 @@ INPUTS = {
     "ignore_logins",
     "dated_membership",
     "repository_pages",
+    "per_page",
     "tool_version",
 }
 OUTPUTS = {
@@ -297,6 +298,17 @@ def test_repository_pages_reaches_the_tool_as_its_flag(
     assert result.returncode == 0, result.stdout + result.stderr
     args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert [arg for arg in args if arg.endswith("repository-pages")] == flags
+
+
+def test_per_page_reaches_the_tool_as_its_flag(tmp_path: Path) -> None:
+    """The per_page input reaches the tool only when set."""
+    assert _action()["inputs"]["per_page"]["default"] == ""
+
+    result = _run_script(tmp_path, GHSA_PER_PAGE="75")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
+    assert args[args.index("--per-page") + 1] == "75"
 
 
 def test_repository_pages_refuses_another_value(tmp_path: Path) -> None:

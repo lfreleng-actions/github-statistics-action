@@ -176,6 +176,32 @@ def test_loads_applies_defaults() -> None:
     assert config.identities.org_bots is None
 
 
+def test_site_page_size_defaults_to_fifty() -> None:
+    """An omitted site page size keeps the current default."""
+    from github_statistics.config import loads
+
+    assert loads(_raw()).site.per_page == 50
+
+
+def test_site_page_size_integer_float_loads_as_int() -> None:
+    """An integer-valued JSON number is stored as an integer."""
+    from github_statistics.config import loads
+
+    per_page = loads(_raw(site={"per_page": 75.0})).site.per_page
+
+    assert type(per_page) is int
+    assert per_page == 75
+
+
+@pytest.mark.parametrize("per_page", [-1, 1.5])
+def test_site_page_size_rejects_invalid_values(per_page: int | float) -> None:
+    """The site page size is a non-negative integer."""
+    from github_statistics.config import ConfigError, loads
+
+    with pytest.raises(ConfigError, match=r"site\.per_page"):
+        loads(_raw(site={"per_page": per_page}))
+
+
 @pytest.mark.parametrize("background", ["transparent", "#F6F7F9"])
 def test_render_background_accepts_transparency_and_hex(background: str) -> None:
     """Render backgrounds accept transparency or an opaque six-digit colour."""

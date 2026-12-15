@@ -74,6 +74,7 @@ class Overrides:
     max_minutes: int | None = None
     token_env: str | None = None
     repository_pages: bool | None = None
+    per_page: int | None = None
     identities: Identities = field(default_factory=Identities)
 
 
@@ -211,6 +212,9 @@ def _build(data: Mapping[str, Any]) -> Config:
     notify: Mapping[str, Any] = data.get("notify", {})
     # The schema counts 2.0 as an integer; a float threshold cannot slice.
     degraded = {key: int(value) for key, value in notify.get("degraded", {}).items()}
+    site = dict(data.get("site", {}))
+    if "per_page" in site:
+        site["per_page"] = int(site["per_page"])
     return Config(
         targets=tuple(_target(target) for target in data["targets"]),
         identities=identities_from(data.get("identities")),
@@ -222,7 +226,7 @@ def _build(data: Mapping[str, Any]) -> Config:
         output=Output(**data.get("output", {})),
         cache=Cache(**data.get("cache", {})),
         notify=Notify(Degraded(**degraded)),
-        site=Site(**data.get("site", {})),
+        site=Site(**site),
         **optional,
     )
 
@@ -330,6 +334,7 @@ def _apply(data: Mapping[str, Any], overrides: Overrides) -> dict[str, Any]:
         ("budget", "rest", overrides.budget),
         ("budget", "minutes", overrides.max_minutes),
         ("site", "repository_pages", overrides.repository_pages),
+        ("site", "per_page", overrides.per_page),
     )
     for section, key, value in sections:
         if value is not None:

@@ -16,7 +16,7 @@ reach the pages only through autoescaped templates.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from importlib.resources import files
@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, PackageLoader, select_autoescape
-from PIL import Image
 
 from github_statistics import __version__
 
@@ -32,11 +31,17 @@ from ..config import Config, ResolvedIdentities, Target, resolve_identities
 from ..render.charts import VIEW_LABELS
 from ..scope.resolver import is_exact
 from ..series import Contributor, RepositoryRow, TargetSeries
-from ..series.daily import SERIES
 from ..series.leaderboard import leaderboard_columns
 from ..series.repositories import COLUMNS as REPOSITORY_COLUMNS
 from ..store import path_component, repository_dir
-from .coverage import coverage_lines, coverage_note, days_text, figure
+from .charts import (
+    HEADINGS,
+    _chart,
+    _lazy_after_first,
+    _total,
+    _window,
+)
+from .coverage import coverage_lines, coverage_note, figure
 
 DATATABLES_VERSION = "9.0.3"
 DATATABLES_CSS_URL = (
@@ -75,16 +80,7 @@ DATA_DOCUMENTS = (
     "reviews",
     "meta",
 )
-PER_PAGE = 50
 PER_PAGE_SELECT = (25, 50, 100, 250)
-INLINE_WIDTH = 1920
-HEADINGS = {
-    "pull_requests": "Pull requests",
-    "issues": "Issues",
-    "workflows": "Workflow runs and jobs",
-    "workflow_outcomes": "Workflow outcomes",
-    "reviews": "Pull request reviews",
-}
 CLASS_LABELS = {
     "member": "member",
     "external": "external contributor",
@@ -140,14 +136,6 @@ def _environment() -> Environment:
     )
 
 
-def _window(series: TargetSeries) -> str:
-    """The window in words: its length and its first and last days."""
-    days = series.days
-    return (
-        f"{days_text(len(days))}, {days[0].isoformat()} to {days[-1].isoformat()} (UTC)"
-    )
-
-
 def _scope_rule(target: Target) -> tuple[str, str | None, str | None]:
     """Return separate scope, exclusion and inclusion lines for ``target``."""
     scope = f"Scope: public repositories of {target.owner}"
@@ -172,11 +160,6 @@ def _scope_rule(target: Target) -> tuple[str, str | None, str | None]:
     return scope, excluded_line, included_line
 
 
-def _total(series: TargetSeries, metric: str, key: str, view: str = "all") -> int:
-    """The sum over the window of one series of one view."""
-    return sum(series.values(metric, key, view))
-
-
 def _headline(site: SiteTarget) -> list[tuple[str, str]]:
     """The landing card's numbers for the window, for the metrics charted."""
     series = site.series
@@ -199,56 +182,6 @@ def _headline(site: SiteTarget) -> list[tuple[str, str]]:
         numbers.append(("Jobs", figure(site, "workflows", jobs, jobs=True)))
     numbers.append(("Repositories in scope", str(series.repositories[-1])))
     return numbers
-
-
-def _chart(
-    owner_dir: Path, site: SiteTarget, metric: str, view: str
-) -> dict[str, Any] | None:
-    """The image of one chart, its master and its text; ``None`` when not rendered.
-
-    The image is the `INLINE_WIDTH` derivative, or the master where
-    `render` wrote no derivative at that width. Paths are relative to
-    the target's directory.
-    """
-    stem = f"{metric}-{view}".replace("_", "-")
-    master = owner_dir / "img" / f"{stem}.png"
-    inline = owner_dir / "img" / f"{stem}-{INLINE_WIDTH}.png"
-    shown = inline if inline.is_file() else master
-    if not shown.is_file():
-        return None
-    with Image.open(shown) as image:
-        width, height = image.size
-    first, second = SERIES[metric]
-    series = site.series
-    figures = [
-        figure(
-            site,
-            metric,
-            _total(series, metric, key, view),
-            key.replace("_", " "),
-            jobs=(metric, key) == ("workflows", "jobs"),
-            view=view,
-        )
-        for key in (first, second)
-    ]
-    alt = (
-        f"{site.repository or site.target.owner} — {HEADINGS[metric].lower()} per day,"
-        f" {VIEW_LABELS[view]}, {_window(series)}: {', '.join(figures)}"
-    )
-    return {
-        "src": f"img/{shown.name}",
-        "href": f"img/{master.name}" if master.is_file() else f"img/{shown.name}",
-        "width": width,
-        "height": height,
-        "alt": alt,
-    }
-
-
-def _lazy_after_first(charts: Iterable[dict[str, Any] | None]) -> None:
-    """Mark every chart of a page but the first to load lazily."""
-    present = [chart for chart in charts if chart is not None]
-    for index, chart in enumerate(present):
-        chart["lazy"] = index > 0
 
 
 def _target_page(
@@ -396,7 +329,12 @@ def build_site(
     for name in ASSETS:
         _write(out / "assets" / name, (assets / name).read_text("utf-8"), written)
     script = environment.get_template("site.js.j2").render(
-        per_page=PER_PAGE, per_page_select=list(PER_PAGE_SELECT)
+        per_page=config.site.per_page,
+        per_page_select=(
+            sorted({*PER_PAGE_SELECT, config.site.per_page})
+            if config.site.per_page
+            else []
+        ),
     )
     _write(out / "assets" / "site.js", script, written)
     target_page = environment.get_template("target.html.j2")
