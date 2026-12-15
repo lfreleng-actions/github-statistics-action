@@ -9,8 +9,8 @@
 <section class="card">
   <h2><a href="{{ card.href }}">{{ card.owner }}</a></h2>
   <dl class="headline">
-  {% for label, value in card.headline %}
-    <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+  {% for label, value, lower_bound, title in card.headline %}
+    <div><dt>{{ label }}</dt><dd{% if title %} title="{{ title }}"{% endif %}>{% if lower_bound %}<abbr title="at least" aria-label="at least">≥</abbr> {{ value }}{% else %}{{ value }}{% endif %}</dd></div>
   {% endfor %}
   </dl>
   {{ coverage_list(card.coverage_lines) }}
