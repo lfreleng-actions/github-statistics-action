@@ -352,7 +352,6 @@ def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> 
     assert 'aria-label", "Switch to " + next + " theme"' in script
 
 
-@pytest.mark.xfail(strict=True)
 def test_headline_wraps_narrowly_and_uses_one_row_on_wide_screens(
     tmp_path: Path,
 ) -> None:
@@ -844,7 +843,6 @@ def _coverage_pages(
     return landing, page
 
 
-@pytest.mark.xfail(strict=True)
 def test_card_and_page_show_coverage_per_metric(tmp_path: Path) -> None:
     pages = _coverage_pages(
         tmp_path,
@@ -870,7 +868,6 @@ def test_card_and_page_show_coverage_per_metric(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True)
 def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
     coverage = {"workflows": "c" * 10}
     stems = ("workflows-all", "workflows-member")
@@ -891,7 +888,6 @@ def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
     assert "10 runs, at least 10 jobs" in page
 
 
-@pytest.mark.xfail(strict=True)
 def test_counted_jobs_are_a_lower_bound_only_where_runs_are(tmp_path: Path) -> None:
     coverage = {"workflows": "c" * 9 + "p"}
     counted, _ = _coverage_pages(
@@ -910,7 +906,6 @@ def test_counted_jobs_are_a_lower_bound_only_where_runs_are(tmp_path: Path) -> N
     ) in missing
 
 
-@pytest.mark.xfail(strict=True)
 def test_a_metric_with_a_partial_day_shows_lower_bounds(tmp_path: Path) -> None:
     card, _ = _coverage_pages(
         tmp_path, {"pull_requests": "c" * 9 + "p", "issues": "c" * 10}
@@ -938,7 +933,6 @@ def test_no_horizon_note_without_workflows(tmp_path: Path) -> None:
         assert "<li>Issues: 10 of 10 days complete</li>" in text
 
 
-@pytest.mark.xfail(strict=True)
 def test_site_command_reads_the_horizon_and_job_counts(tmp_path: Path) -> None:
     from github_statistics.store import Run, Store, store_path
 
@@ -977,7 +971,6 @@ def test_site_command_reads_the_horizon_and_job_counts(tmp_path: Path) -> None:
     assert "Workflows: 0 of 9 days complete (1 day before GitHub" in text
 
 
-@pytest.mark.xfail(strict=True)
 def test_site_command_counts_repositories_mid_sync(tmp_path: Path) -> None:
     from github_statistics.store import Store, SyncState, store_path
 

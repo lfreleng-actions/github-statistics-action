@@ -1747,18 +1747,21 @@ The landing card gives, for the window, pull requests opened and merged
 (both counted by the series' rules, so a deleted author's pull requests
 count; the leaderboard leaves those out), issues opened and closed,
 workflow runs and jobs, and the repositories in scope on the last day. A
-total of a metric with any partial day in the window reads `at least N`,
-and so do the pull request, issue and review totals while some
-repository in scope is mid-sync (§6.2).
-Jobs, while some concluded run in the window has no job count yet
-(§6.4), read `N (counted for X of Y runs)`, X and Y the concluded runs
-with a job count and every concluded run, among the runs the total
-counts (none by an ignored login, §7.3); once each run has its count
-they read as the plain total, or `at least N` while a day lacks some
-repository's runs, a run the total leaves out lacking a count or not.
-Chart `alt` text words its totals the same
-way, jobs in a view other than `all` reading `at least`, as the run
-counts span every class. Beneath the numbers, the card and the head of
+total of a metric with any partial day in the window reads `≥ N`, and so
+do the pull request, issue and review totals while some repository in
+scope is mid-sync (§6.2). The symbol is accessible as "at least". Jobs,
+while some concluded run in the window has no job
+count yet (§6.4), read `≥ N` with `counted for X of Y runs` in the
+headline cell's `title` attribute, X and Y the concluded runs with a job
+count and every concluded run, among the runs the total counts (none by
+an ignored login, §7.3); once each run has its count they read as the
+plain total, or `≥ N` while a day lacks some repository's runs, a run
+the total leaves out lacking a count or not. Chart `alt` text keeps the
+words `at least` and `counted for X of Y runs`, jobs in a view other than
+`all` reading `at least`, as the run counts span every class. The
+headline blocks wrap on narrow windows and stay in one row from 64 rem
+wide; values stay on one line and labels may wrap. Beneath the numbers,
+the card and the head of
 the target page give one coverage line per charted metric, `Pull
 requests: 365 of 365 days complete`. For a run metric the count leaves
 out the days before the runs horizon, which can never be complete, and

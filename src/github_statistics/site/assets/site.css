@@ -161,7 +161,7 @@ nav {
 
 .headline {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
   gap: 0.5rem;
   margin: 0;
 }
@@ -181,6 +181,16 @@ nav {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (min-width: 64rem) {
+  .headline {
+    grid-template-columns: unset;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
 }
 
 /* Tabs: radio inputs and labels, one panel per input, no script. */

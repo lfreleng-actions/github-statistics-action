@@ -160,27 +160,50 @@ def _scope_rule(target: Target) -> tuple[str, str | None, str | None]:
     return scope, excluded_line, included_line
 
 
-def _headline(site: SiteTarget) -> list[tuple[str, str]]:
+def _headline_total(
+    site: SiteTarget, metric: str, value: int, *, jobs: bool = False
+) -> tuple[str, bool, str | None]:
+    """Format one headline total without changing chart alt-text wording."""
+    text = figure(site, metric, value, jobs=jobs)
+    if jobs:
+        amount, separator, detail = text.partition(" (")
+        if separator and detail.startswith("counted for "):
+            return amount, True, detail.removesuffix(")")
+    if text.startswith("at least "):
+        return text.removeprefix("at least "), True, None
+    return text, False, None
+
+
+def _headline(site: SiteTarget) -> list[tuple[str, str, bool, str | None]]:
     """The landing card's numbers for the window, for the metrics charted."""
     series = site.series
     charted = set(series.coverage)
-    numbers: list[tuple[str, str]] = []
+    numbers: list[tuple[str, str, bool, str | None]] = []
     if "pull_requests" in charted:
         opened = _total(series, "pull_requests", "opened")
-        numbers.append(("Pull requests opened", figure(site, "pull_requests", opened)))
-        merged = figure(site, "pull_requests", site.merged)
-        numbers.append(("Pull requests merged", merged))
+        numbers.append(
+            (
+                "Pull requests opened",
+                *_headline_total(site, "pull_requests", opened),
+            )
+        )
+        numbers.append(
+            (
+                "Pull requests merged",
+                *_headline_total(site, "pull_requests", site.merged),
+            )
+        )
     if "issues" in charted:
         for label, key in (("Issues opened", "opened"), ("Issues closed", "closed")):
             numbers.append(
-                (label, figure(site, "issues", _total(series, "issues", key)))
+                (label, *_headline_total(site, "issues", _total(series, "issues", key)))
             )
     if "workflows" in charted:
         runs = _total(series, "workflows", "runs")
-        numbers.append(("Workflow runs", figure(site, "workflows", runs)))
+        numbers.append(("Workflow runs", *_headline_total(site, "workflows", runs)))
         jobs = _total(series, "workflows", "jobs")
-        numbers.append(("Jobs", figure(site, "workflows", jobs, jobs=True)))
-    numbers.append(("Repositories in scope", str(series.repositories[-1])))
+        numbers.append(("Jobs", *_headline_total(site, "workflows", jobs, jobs=True)))
+    numbers.append(("Repositories in scope", str(series.repositories[-1]), False, None))
     return numbers
 
 
