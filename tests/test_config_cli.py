@@ -62,6 +62,17 @@ def test_empty_identity_flag_counts_as_not_set() -> None:
     assert org_bots == {"values": ["x[bot]"], "source": "config"}
 
 
+@pytest.mark.xfail(strict=True, reason="--per-page is not implemented yet")
+def test_per_page_flag_overrides_the_configured_value() -> None:
+    """The page-size flag overrides the value in configuration."""
+    raw = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 50}})
+
+    result = _invoke("config", "show", "--config-data", raw, "--per-page", "75")
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["config"]["site"]["per_page"] == 75
+
+
 def test_identity_flag_repeats() -> None:
     """An identity flag may repeat; every occurrence counts."""
     result = _invoke(

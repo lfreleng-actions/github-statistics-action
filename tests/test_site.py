@@ -488,6 +488,40 @@ def test_footer_date_comes_from_now_and_script_holds_no_data(tmp_path: Path) -> 
     assert "simpleDatatables.DataTable" in script
 
 
+@pytest.mark.xfail(strict=True, reason="site.per_page is not implemented yet")
+def test_site_page_size_zero_disables_paging_and_keeps_all_rows(
+    tmp_path: Path,
+) -> None:
+    """A zero page size shows every contributor and repository without paging."""
+    _seed(tmp_path / "cache", "acme", "acme/a", "alice")
+    config = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 0}})
+
+    result = _run(tmp_path, "site", "acme", extra=("--config-data", config))
+
+    assert result.exit_code == 0, result.output
+    script = (tmp_path / "site" / "assets" / "site.js").read_text("utf-8")
+    page = _Page((tmp_path / "site" / "acme" / "index.html").read_text("utf-8"))
+    assert "paging: false" in script
+    assert "perPageSelect" not in script
+    assert sum(tag == "tr" for tag, _ in page.tags) == 4
+    assert "alice" in (tmp_path / "site" / "acme" / "index.html").read_text("utf-8")
+    assert "acme/a" in (tmp_path / "site" / "acme" / "index.html").read_text("utf-8")
+
+
+@pytest.mark.xfail(strict=True, reason="site.per_page is not implemented yet")
+def test_site_page_size_adds_the_configured_value_to_selector(tmp_path: Path) -> None:
+    """A positive page size is selected initially and offered in the selector."""
+    _seed(tmp_path / "cache", "acme", "acme/a", "alice")
+    config = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 75}})
+
+    result = _run(tmp_path, "site", "acme", extra=("--config-data", config))
+
+    assert result.exit_code == 0, result.output
+    script = (tmp_path / "site" / "assets" / "site.js").read_text("utf-8")
+    assert "perPage: 75" in script
+    assert "perPageSelect: [25, 50, 75, 100, 250]" in script
+
+
 def test_membership_note_follows_the_identity_lists(tmp_path: Path) -> None:
     from github_statistics.config import Config, Identities, Target, resolve_identities
     from github_statistics.config.models import Window
