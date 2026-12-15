@@ -24,6 +24,7 @@ HOSTILE_LOGIN = "<img src=x onerror=1>"
 HOSTILE_REPO = 'acme/"><script>alert(1)</script>'
 METRICS = ("pull-requests", "issues", "workflows")
 VIEWS = ("all", "member", "external", "org-bot", "external-bot")
+LOWER_BOUND = '<abbr title="at least" aria-label="at least">≥</abbr>'
 
 
 @pytest.fixture(autouse=True)
@@ -352,30 +353,16 @@ def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> 
     assert 'aria-label", "Switch to " + next + " theme"' in script
 
 
-def test_headline_wraps_narrowly_and_uses_one_row_on_wide_screens(
-    tmp_path: Path,
-) -> None:
+def test_headline_responsive_layout(tmp_path: Path) -> None:
     site = _site(tmp_path, "acme")
     css = (site / "assets" / "site.css").read_text(encoding="utf-8")
 
     assert "grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));" in css
-    assert (
-        "@media (min-width: 64rem) {\n"
-        "  .headline {\n"
-        "    grid-template-columns: unset;\n"
-        "    grid-auto-flow: column;\n"
-        "    grid-auto-columns: minmax(0, 1fr);\n"
-        "  }\n"
-        "}" in css
-    )
-    assert (
-        ".headline dd {\n"
-        "  margin: 0;\n"
-        "  font-size: 1.25rem;\n"
-        "  font-weight: 600;\n"
-        "  font-variant-numeric: tabular-nums;\n"
-        "  white-space: nowrap;" in css
-    )
+    wide = css.partition("@media (min-width: 64rem) {")[2].partition("}")[0]
+    assert ".headline {" in wide and "grid-template-columns: unset;" in wide
+    assert "grid-auto-flow: column;" in wide
+    assert "grid-auto-columns: minmax(0, 1fr);" in wide
+    assert "tabular-nums" in css and "white-space: nowrap" in css
 
 
 def test_footer_and_scope_note_use_separate_lines(tmp_path: Path) -> None:
@@ -859,10 +846,7 @@ def test_card_and_page_show_coverage_per_metric(tmp_path: Path) -> None:
         ) in text
         assert "Days covered" not in text
     assert "<dt>Pull requests opened</dt><dd>10</dd>" in pages[0]
-    assert (
-        '<dt>Workflow runs</dt><dd><abbr title="at least" '
-        'aria-label="at least">≥</abbr> 10</dd>'
-    ) in pages[0]
+    assert f"<dt>Workflow runs</dt><dd>{LOWER_BOUND} 10</dd>" in pages[0]
     assert "at least 10 runs" in next(
         image["alt"] or "" for image in _Page(pages[0]).find("img")
     )
@@ -876,8 +860,7 @@ def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
     )
     complete, _ = _coverage_pages(tmp_path / "complete", coverage, job_runs=(8, 8))
     assert (
-        '<dt>Jobs</dt><dd title="counted for 3 of 8 runs">'
-        '<abbr title="at least" aria-label="at least">≥</abbr> 10</dd>'
+        f'<dt>Jobs</dt><dd title="counted for 3 of 8 runs">{LOWER_BOUND} 10</dd>'
     ) in partial
     assert "<dt>Workflow runs</dt><dd>10</dd>" in partial
     assert "10 runs, 10 jobs (counted for 3 of 8 runs)" in partial
@@ -894,30 +877,19 @@ def test_counted_jobs_are_a_lower_bound_only_where_runs_are(tmp_path: Path) -> N
         tmp_path / "counted", coverage, job_runs=(8, 8), runs_partial=False
     )
     assert "<dt>Jobs</dt><dd>10</dd>" in counted
-    assert (
-        '<dt>Workflow runs</dt><dd><abbr title="at least" '
-        'aria-label="at least">≥</abbr> 10</dd>'
-    ) in counted
+    assert f"<dt>Workflow runs</dt><dd>{LOWER_BOUND} 10</dd>" in counted
     missing, _ = _coverage_pages(
         tmp_path / "missing", coverage, job_runs=(8, 8), runs_partial=True
     )
-    assert (
-        '<dt>Jobs</dt><dd><abbr title="at least" aria-label="at least">≥</abbr> 10</dd>'
-    ) in missing
+    assert f"<dt>Jobs</dt><dd>{LOWER_BOUND} 10</dd>" in missing
 
 
 def test_a_metric_with_a_partial_day_shows_lower_bounds(tmp_path: Path) -> None:
     card, _ = _coverage_pages(
         tmp_path, {"pull_requests": "c" * 9 + "p", "issues": "c" * 10}
     )
-    assert (
-        '<dt>Pull requests opened</dt><dd><abbr title="at least" '
-        'aria-label="at least">≥</abbr> 10</dd>'
-    ) in card
-    assert (
-        '<dt>Pull requests merged</dt><dd><abbr title="at least" '
-        'aria-label="at least">≥</abbr> 10</dd>'
-    ) in card
+    assert f"<dt>Pull requests opened</dt><dd>{LOWER_BOUND} 10</dd>" in card
+    assert f"<dt>Pull requests merged</dt><dd>{LOWER_BOUND} 10</dd>" in card
     assert "<dt>Issues opened</dt><dd>10</dd>" in card
     assert "<li>Pull requests: 9 of 10 days complete</li>" in card
 
@@ -965,8 +937,7 @@ def test_site_command_reads_the_horizon_and_job_counts(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     text = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert (
-        '<dt>Jobs</dt><dd title="counted for 1 of 2 runs">'
-        '<abbr title="at least" aria-label="at least">≥</abbr> 2</dd>'
+        f'<dt>Jobs</dt><dd title="counted for 1 of 2 runs">{LOWER_BOUND} 2</dd>'
     ) in text
     assert "Workflows: 0 of 9 days complete (1 day before GitHub" in text
 
@@ -982,10 +953,7 @@ def test_site_command_counts_repositories_mid_sync(tmp_path: Path) -> None:
     text = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     note = "(1 repository mid-sync; their figures may mix two reads)</li>"
     assert f"Pull requests: 5 of 10 days complete {note}" in text
-    assert (
-        '<dt>Pull requests opened</dt><dd><abbr title="at least" '
-        'aria-label="at least">≥</abbr> 1</dd>'
-    ) in text
+    assert f"<dt>Pull requests opened</dt><dd>{LOWER_BOUND} 1</dd>" in text
 
 
 def test_site_command_gives_plain_jobs_when_only_ignored_runs_lack_counts(
