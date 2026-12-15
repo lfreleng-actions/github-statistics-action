@@ -39,6 +39,7 @@ INPUTS = {
     "ignore_logins",
     "dated_membership",
     "repository_pages",
+    "per_page",
     "tool_version",
 }
 OUTPUTS = {
@@ -299,7 +300,6 @@ def test_repository_pages_reaches_the_tool_as_its_flag(
     assert [arg for arg in args if arg.endswith("repository-pages")] == flags
 
 
-@pytest.mark.xfail(strict=True, reason="per_page action input is not implemented yet")
 def test_per_page_reaches_the_tool_as_its_flag(tmp_path: Path) -> None:
     """The per_page input reaches the tool only when set."""
     assert _action()["inputs"]["per_page"]["default"] == ""

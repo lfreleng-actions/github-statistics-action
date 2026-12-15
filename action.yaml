@@ -99,6 +99,10 @@ inputs:
     description: "'true' to add a page per active repository"
     required: false
     default: ""
+  per_page:
+    description: "Initial table page size; 0 shows every row"
+    required: false
+    default: ""
   tool_version:
     description: >-
       github-statistics release to run instead of the action's own source
@@ -166,6 +170,7 @@ runs:
         GHSA_IGNORE_LOGINS: ${{ inputs.ignore_logins }}
         GHSA_DATED_MEMBERSHIP: ${{ inputs.dated_membership }}
         GHSA_REPOSITORY_PAGES: ${{ inputs.repository_pages }}
+        GHSA_PER_PAGE: ${{ inputs.per_page }}
         GHSA_TOOL_VERSION: ${{ inputs.tool_version }}
         GHSA_ACTION_REF: ${{ github.action_ref }}
       run: |
@@ -342,6 +347,7 @@ runs:
           "") ;;
           *) error "repository_pages must be 'true' or 'false'" ;;
         esac
+        add --per-page "$GHSA_PER_PAGE"
 
         if [ "$GHSA_COMMAND" = "run" ]; then
           # run writes its own outputs to $GITHUB_OUTPUT.

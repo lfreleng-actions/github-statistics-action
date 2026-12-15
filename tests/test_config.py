@@ -176,18 +176,24 @@ def test_loads_applies_defaults() -> None:
     assert config.identities.org_bots is None
 
 
-@pytest.mark.xfail(strict=True, reason="site.per_page is not implemented yet")
 def test_site_page_size_defaults_to_fifty() -> None:
     """An omitted site page size keeps the current default."""
     from github_statistics.config import loads
 
-    assert getattr(loads(_raw()).site, "per_page", None) == 50
+    assert loads(_raw()).site.per_page == 50
+
+
+def test_site_page_size_integer_float_loads_as_int() -> None:
+    """An integer-valued JSON number is stored as an integer."""
+    from github_statistics.config import loads
+
+    per_page = loads(_raw(site={"per_page": 75.0})).site.per_page
+
+    assert type(per_page) is int
+    assert per_page == 75
 
 
 @pytest.mark.parametrize("per_page", [-1, 1.5])
-@pytest.mark.xfail(
-    strict=True, reason="site.per_page validation is not implemented yet"
-)
 def test_site_page_size_rejects_invalid_values(per_page: int | float) -> None:
     """The site page size is a non-negative integer."""
     from github_statistics.config import ConfigError, loads

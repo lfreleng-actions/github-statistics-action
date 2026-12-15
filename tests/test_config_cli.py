@@ -62,7 +62,6 @@ def test_empty_identity_flag_counts_as_not_set() -> None:
     assert org_bots == {"values": ["x[bot]"], "source": "config"}
 
 
-@pytest.mark.xfail(strict=True, reason="--per-page is not implemented yet")
 def test_per_page_flag_overrides_the_configured_value() -> None:
     """The page-size flag overrides the value in configuration."""
     raw = json.dumps({"targets": [{"owner": "acme"}], "site": {"per_page": 50}})

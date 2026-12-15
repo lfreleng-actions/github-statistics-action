@@ -1808,6 +1808,12 @@ JavaScript off or the CDN blocked. The pages load no other
 third-party asset, and the runner's egress allow-list does not
 change, because the browser, not the runner, fetches the script.
 
+`site.per_page` controls the initial page size for every site table.
+It accepts a non-negative integer and defaults to 50. Zero disables paging
+and omits the per-page selector; search and sorting remain available.
+A positive value joins the existing selector choices when needed. The
+CLI `--per-page` flag and action `per_page` input override this setting.
+
 ### 8.6 Data export
 
 `github-statistics export [--format json|csv]` reads each target's
