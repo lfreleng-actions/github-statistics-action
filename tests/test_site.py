@@ -352,6 +352,33 @@ def test_theme_toggle_uses_action_name_without_pressed_state(tmp_path: Path) -> 
     assert 'aria-label", "Switch to " + next + " theme"' in script
 
 
+@pytest.mark.xfail(strict=True)
+def test_headline_wraps_narrowly_and_uses_one_row_on_wide_screens(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, "acme")
+    css = (site / "assets" / "site.css").read_text(encoding="utf-8")
+
+    assert "grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));" in css
+    assert (
+        "@media (min-width: 64rem) {\n"
+        "  .headline {\n"
+        "    grid-template-columns: unset;\n"
+        "    grid-auto-flow: column;\n"
+        "    grid-auto-columns: minmax(0, 1fr);\n"
+        "  }\n"
+        "}" in css
+    )
+    assert (
+        ".headline dd {\n"
+        "  margin: 0;\n"
+        "  font-size: 1.25rem;\n"
+        "  font-weight: 600;\n"
+        "  font-variant-numeric: tabular-nums;\n"
+        "  white-space: nowrap;" in css
+    )
+
+
 def test_footer_and_scope_note_use_separate_lines(tmp_path: Path) -> None:
     """Target footer and card scope details each use separate paragraphs."""
     site = _site(tmp_path, "acme")
@@ -817,11 +844,13 @@ def _coverage_pages(
     return landing, page
 
 
+@pytest.mark.xfail(strict=True)
 def test_card_and_page_show_coverage_per_metric(tmp_path: Path) -> None:
     pages = _coverage_pages(
         tmp_path,
         {"pull_requests": "c" * 10, "issues": "c" * 10, "workflows": "nnnn" + "p" * 6},
         horizon=date(2026, 3, 5),
+        charts=("workflows-all",),
     )
     for text in pages:
         assert "<li>Pull requests: 10 of 10 days complete</li>" in text
@@ -832,9 +861,16 @@ def test_card_and_page_show_coverage_per_metric(tmp_path: Path) -> None:
         ) in text
         assert "Days covered" not in text
     assert "<dt>Pull requests opened</dt><dd>10</dd>" in pages[0]
-    assert "<dt>Workflow runs</dt><dd>at least 10</dd>" in pages[0]
+    assert (
+        '<dt>Workflow runs</dt><dd><abbr title="at least" '
+        'aria-label="at least">≥</abbr> 10</dd>'
+    ) in pages[0]
+    assert "at least 10 runs" in next(
+        image["alt"] or "" for image in _Page(pages[0]).find("img")
+    )
 
 
+@pytest.mark.xfail(strict=True)
 def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
     coverage = {"workflows": "c" * 10}
     stems = ("workflows-all", "workflows-member")
@@ -842,7 +878,10 @@ def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
         tmp_path / "partial", coverage, job_runs=(3, 8), charts=stems
     )
     complete, _ = _coverage_pages(tmp_path / "complete", coverage, job_runs=(8, 8))
-    assert "<dt>Jobs</dt><dd>10 (counted for 3 of 8 runs)</dd>" in partial
+    assert (
+        '<dt>Jobs</dt><dd title="counted for 3 of 8 runs">'
+        '<abbr title="at least" aria-label="at least">≥</abbr> 10</dd>'
+    ) in partial
     assert "<dt>Workflow runs</dt><dd>10</dd>" in partial
     assert "10 runs, 10 jobs (counted for 3 of 8 runs)" in partial
     assert "<dt>Jobs</dt><dd>10</dd>" in complete
@@ -852,25 +891,38 @@ def test_jobs_say_how_many_runs_they_were_counted_for(tmp_path: Path) -> None:
     assert "10 runs, at least 10 jobs" in page
 
 
+@pytest.mark.xfail(strict=True)
 def test_counted_jobs_are_a_lower_bound_only_where_runs_are(tmp_path: Path) -> None:
     coverage = {"workflows": "c" * 9 + "p"}
     counted, _ = _coverage_pages(
         tmp_path / "counted", coverage, job_runs=(8, 8), runs_partial=False
     )
     assert "<dt>Jobs</dt><dd>10</dd>" in counted
-    assert "<dt>Workflow runs</dt><dd>at least 10</dd>" in counted
+    assert (
+        '<dt>Workflow runs</dt><dd><abbr title="at least" '
+        'aria-label="at least">≥</abbr> 10</dd>'
+    ) in counted
     missing, _ = _coverage_pages(
         tmp_path / "missing", coverage, job_runs=(8, 8), runs_partial=True
     )
-    assert "<dt>Jobs</dt><dd>at least 10</dd>" in missing
+    assert (
+        '<dt>Jobs</dt><dd><abbr title="at least" aria-label="at least">≥</abbr> 10</dd>'
+    ) in missing
 
 
+@pytest.mark.xfail(strict=True)
 def test_a_metric_with_a_partial_day_shows_lower_bounds(tmp_path: Path) -> None:
     card, _ = _coverage_pages(
         tmp_path, {"pull_requests": "c" * 9 + "p", "issues": "c" * 10}
     )
-    assert "<dt>Pull requests opened</dt><dd>at least 10</dd>" in card
-    assert "<dt>Pull requests merged</dt><dd>at least 10</dd>" in card
+    assert (
+        '<dt>Pull requests opened</dt><dd><abbr title="at least" '
+        'aria-label="at least">≥</abbr> 10</dd>'
+    ) in card
+    assert (
+        '<dt>Pull requests merged</dt><dd><abbr title="at least" '
+        'aria-label="at least">≥</abbr> 10</dd>'
+    ) in card
     assert "<dt>Issues opened</dt><dd>10</dd>" in card
     assert "<li>Pull requests: 9 of 10 days complete</li>" in card
 
@@ -886,6 +938,7 @@ def test_no_horizon_note_without_workflows(tmp_path: Path) -> None:
         assert "<li>Issues: 10 of 10 days complete</li>" in text
 
 
+@pytest.mark.xfail(strict=True)
 def test_site_command_reads_the_horizon_and_job_counts(tmp_path: Path) -> None:
     from github_statistics.store import Run, Store, store_path
 
@@ -917,10 +970,14 @@ def test_site_command_reads_the_horizon_and_job_counts(tmp_path: Path) -> None:
     result = _run(tmp_path, "site", "acme", extra=("--ignore-logins", "spam"))
     assert result.exit_code == 0, result.output
     text = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert "<dt>Jobs</dt><dd>2 (counted for 1 of 2 runs)</dd>" in text
+    assert (
+        '<dt>Jobs</dt><dd title="counted for 1 of 2 runs">'
+        '<abbr title="at least" aria-label="at least">≥</abbr> 2</dd>'
+    ) in text
     assert "Workflows: 0 of 9 days complete (1 day before GitHub" in text
 
 
+@pytest.mark.xfail(strict=True)
 def test_site_command_counts_repositories_mid_sync(tmp_path: Path) -> None:
     from github_statistics.store import Store, SyncState, store_path
 
@@ -932,7 +989,10 @@ def test_site_command_counts_repositories_mid_sync(tmp_path: Path) -> None:
     text = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     note = "(1 repository mid-sync; their figures may mix two reads)</li>"
     assert f"Pull requests: 5 of 10 days complete {note}" in text
-    assert "<dt>Pull requests opened</dt><dd>at least 1</dd>" in text
+    assert (
+        '<dt>Pull requests opened</dt><dd><abbr title="at least" '
+        'aria-label="at least">≥</abbr> 1</dd>'
+    ) in text
 
 
 def test_site_command_gives_plain_jobs_when_only_ignored_runs_lack_counts(
