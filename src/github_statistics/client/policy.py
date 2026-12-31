@@ -22,6 +22,20 @@ SECONDARY_WAIT = 60.0
 # Failures raised before the request left, so GitHub charged nothing.
 UNSENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
+# What a URL httpx cannot parse, join or IDNA-decode raises. CPython's
+# punycode codec raises OverflowError, not UnicodeError, for an A-label
+# such as ``xn--99999999999999999999a``, and httpx lets it through.
+BAD_URL = (httpx.InvalidURL, ValueError, OverflowError)
+
+
+def parse_url(url: str) -> httpx.URL:
+    """``httpx.URL(url)``, raising ``httpx.InvalidURL`` for any URL it cannot parse."""
+    try:
+        return httpx.URL(url)
+    except OverflowError:
+        raise httpx.InvalidURL("Invalid IDNA hostname") from None
+
+
 # GraphQL's lexical grammar: ignored tokens (a byte order mark, white
 # space, line terminators, commas and comments), block and plain strings,
 # names, and any other character as a punctuator of its own.

@@ -28,7 +28,7 @@ from .accounting import Ledger, RequestStats
 from .budget import DEFAULT_ANONYMOUS_RESERVE, DEFAULT_RESERVE, Budget
 from .cooldown import ALL, Cooldown
 from .errors import ForeignHostError
-from .policy import graphql_url, origin, with_params
+from .policy import graphql_url, origin, parse_url, with_params
 from .sending import MAX_WAIT, Sender, Sleep, _Call, _Progress
 
 DEFAULT_API_URL = "https://api.github.com"
@@ -163,7 +163,7 @@ class Transport(Sender):
         token elsewhere. A scheme is read in any case, as RFC 3986 has it.
         """
         if url[:8].lower().startswith(("http://", "https://")):
-            target = httpx.URL(url)
+            target = parse_url(url)
         else:
             target = httpx.URL(self.api_url + "/" + url.lstrip("/"))
         if (found := origin(target)) != self._origin:
