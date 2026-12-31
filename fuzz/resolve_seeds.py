@@ -41,6 +41,9 @@ SEEDS: tuple[bytes, ...] = (
     _seed(0, "https:///"),
     _seed(0, "https://[::1/"),
     _seed(0, "https://xn--/x"),
+    # CPython's punycode codec overflows on this A-label: unparsable.
+    _seed(0, "https://\u00e9.xn--99999999999999999999a/"),
+    _seed(0, "//\u00e9.xn--99999999999999999999a"),
     _seed(0, "/repos/acme/\x7fx"),
     _seed(0, "120"),
     _seed(0, " 7\t"),
@@ -70,6 +73,7 @@ SEEDS: tuple[bytes, ...] = (
     _seed(2, "/repos/acme/x\n:x://:{"),
     _seed(2, "/repos/acme/x\nhttp://[::1"),
     _seed(2, "/repos/acme/x\n//xn--a/x"),
+    _seed(2, "/repos/acme/x\nhttps://xn--99999999999999999999a/"),
     _seed(3, "/repos/acme/x\nhttps://ghe.example.com:443/api/v3/repos/acme/y"),
     _seed(3, "/repos/acme/x\nhttps://ghe.example.com:8443/api/v3/x"),
     bytes([0]) + b"/x\xed\xa0\x80",

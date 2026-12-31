@@ -84,9 +84,11 @@ _BASE_PATHS = {api: httpx.URL(api).path.rstrip("/") for api in API_URLS}
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _DELAY_SECONDS = re.compile(r"[ \t]*([0-9]+)[ \t]*")
 _ABSOLUTE = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
-UNPARSABLE = (httpx.InvalidURL, UnicodeEncodeError)  # httpx cannot parse/encode
+# httpx cannot parse/encode; CPython's punycode codec can overflow when
+# httpx IDNA-decodes an A-label such as xn--99999999999999999999a.
+UNPARSABLE = (httpx.InvalidURL, UnicodeEncodeError, OverflowError)
 # Exceptions joining a Location raises; _follow must turn them into TransportError.
-UNJOINABLE = (httpx.InvalidURL, ValueError)
+UNJOINABLE = (httpx.InvalidURL, ValueError, OverflowError)
 
 
 class ContractBreach(Exception):

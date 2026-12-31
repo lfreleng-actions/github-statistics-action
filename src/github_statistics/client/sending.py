@@ -24,6 +24,7 @@ from .budget import Budget
 from .cooldown import ALL, Cooldown
 from .errors import AuthError, BudgetExhaustedError, TransportError
 from .policy import (
+    BAD_URL,
     REDIRECT_STATUSES,
     UNSENT,
     rate_limit_delay,
@@ -111,7 +112,7 @@ class Sender:
             await response.aclose()
             try:
                 joined = call.target.join(location)
-            except (httpx.InvalidURL, ValueError):
+            except BAD_URL:
                 where = call.target.copy_with(query=None)
                 raise TransportError(f"{call.method} {where}: bad Location") from None
             call = _Call(self.resolve(str(joined)), call.headers)
@@ -225,7 +226,7 @@ class Sender:
                 raise
             except BaseException as exc:
                 progress.sent = True
-                if isinstance(exc, (ValueError, httpx.InvalidURL)):  # bad Location
+                if isinstance(exc, BAD_URL):  # bad Location
                     raise TransportError(f"{label}: {type(exc).__name__}") from None
                 raise
             progress.sent = True

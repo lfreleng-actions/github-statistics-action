@@ -269,7 +269,6 @@ def test_resolve_refuses_a_host_idna_cannot_decode() -> None:
 OVERFLOWING_LABEL = "xn--99999999999999999999a"
 
 
-@pytest.mark.xfail(strict=True, reason="httpx punycode overflow escapes resolve")
 def test_resolve_maps_a_host_punycode_overflow_to_invalid_url() -> None:
     from github_statistics.client import Transport
 
@@ -278,7 +277,6 @@ def test_resolve_maps_a_host_punycode_overflow_to_invalid_url() -> None:
         transport.resolve(f"https://\u00e9.{OVERFLOWING_LABEL}/")
 
 
-@pytest.mark.xfail(strict=True, reason="httpx punycode overflow escapes redirect")
 async def test_redirect_maps_a_host_punycode_overflow_to_client_error() -> None:
     from github_statistics.client import ClientError
 
