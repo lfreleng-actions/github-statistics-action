@@ -279,9 +279,9 @@ src/github_statistics/
   config/         schema.py (jsonschema), models.py (frozen dataclasses),
                   loader.py (file, variable, XDG default),
                   identities.py (identity settings, §7.2)
-  client/         transport.py, policy.py, accounting.py, cooldown.py,
-                  paging.py, budget.py, errors.py, graphql.py (batched
-                  nodes()), runs.py, closers.py
+  client/         transport.py, sending.py, policy.py, accounting.py,
+                  cooldown.py, paging.py, budget.py, errors.py,
+                  graphql.py (batched nodes()), runs.py, closers.py
   scope/          resolver.py: targets -> concrete repository list;
                   apply.py: the resolved list -> the store's scope table
   store/          models.py (records), codec.py (rows), schema.py,
