@@ -266,6 +266,36 @@ def test_resolve_refuses_a_host_idna_cannot_decode() -> None:
             transport.resolve(url)
 
 
+OVERFLOWING_LABEL = "xn--99999999999999999999a"
+
+
+@pytest.mark.xfail(strict=True, reason="httpx punycode overflow escapes resolve")
+def test_resolve_maps_a_host_punycode_overflow_to_invalid_url() -> None:
+    from github_statistics.client import Transport
+
+    transport = Transport("x", api_url=API)
+    with pytest.raises(httpx.InvalidURL):
+        transport.resolve(f"https://\u00e9.{OVERFLOWING_LABEL}/")
+
+
+@pytest.mark.xfail(strict=True, reason="httpx punycode overflow escapes redirect")
+async def test_redirect_maps_a_host_punycode_overflow_to_client_error() -> None:
+    from github_statistics.client import ClientError
+
+    sleep = Sleeper()
+    with respx.mock:
+        respx.get(f"{API}/a").respond(
+            301, headers={"Location": f"https://{OVERFLOWING_LABEL}/"}
+        )
+        respx.get(f"{API}/b").respond(
+            301, headers={"Location": f"//{OVERFLOWING_LABEL}/"}
+        )
+        async with _transport(sleep) as transport:
+            for path in ("/a", "/b"):
+                with pytest.raises(ClientError, match=path):
+                    await transport.request("GET", path)
+
+
 async def test_get_paged_follows_next_across_three_pages() -> None:
     from github_statistics.client import get_paged
 
